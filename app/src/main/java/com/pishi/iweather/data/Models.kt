@@ -10,19 +10,25 @@ data class City(
     val subtitle: String get() = listOf(admin1, country).filter { it.isNotBlank() }.joinToString("، ")
 }
 
+/**
+ * DAT-09: optional metrics are nullable end to end. A missing provider value stays
+ * null (the UI hides it or shows "—"); it is never replaced by an invented 0.
+ * Only identity fields (temperature, weather code, day flag) stay non-null, and
+ * parsing refuses a report that has no real temperature at all.
+ */
 data class CurrentWeather(
     val temperature: Double,
-    val feelsLike: Double,
-    val humidity: Int,
+    val feelsLike: Double? = null,
+    val humidity: Int? = null,
     val isDay: Boolean,
     val weatherCode: Int,
-    val windSpeed: Double,
-    val windDirection: Int,
-    val windGusts: Double = 0.0,
-    val cloudCover: Int = 0,
-    val dewPoint: Double = 0.0,
-    val pressure: Double,
-    val precipitation: Double,
+    val windSpeed: Double? = null,
+    val windDirection: Int? = null,
+    val windGusts: Double? = null,
+    val cloudCover: Int? = null,
+    val dewPoint: Double? = null,
+    val pressure: Double? = null,
+    val precipitation: Double? = null,
     val timeIso: String,
 )
 
@@ -30,22 +36,37 @@ data class HourPoint(
     val timeIso: String,
     val hourLabel: String,
     val temperature: Double,
-    val feelsLike: Double = 0.0,
-    val precipProbability: Int,
-    val precipitationMm: Double = 0.0,
+    val feelsLike: Double? = null,
+    val precipProbability: Int? = null,
+    val precipitationMm: Double? = null,
     val weatherCode: Int,
     val isDay: Boolean,
-    val humidity: Int = 0,
-    val windSpeed: Double = 0.0,
-    val windDirection: Int = 0,
-    val windGusts: Double = 0.0,
-    val uvIndex: Double = 0.0,
-    val cloudCover: Int = 0,
-    val visibilityM: Double = 0.0,
-    val dewPoint: Double = 0.0,
-    val pressure: Double = 0.0,
+    val humidity: Int? = null,
+    val windSpeed: Double? = null,
+    val windDirection: Int? = null,
+    val windGusts: Double? = null,
+    val uvIndex: Double? = null,
+    val cloudCover: Int? = null,
+    val visibilityM: Double? = null,
+    val dewPoint: Double? = null,
+    val pressure: Double? = null,
+    val snowfallCm: Double? = null,
+    val snowDepthM: Double? = null,
+    val freezingLevelM: Double? = null,
+    val soilTempC: Double? = null,
+    val cape: Double? = null,
+    val cloudLow: Int? = null,
+    val cloudMid: Int? = null,
+    val cloudHigh: Int? = null,
 )
 
+/** One 15-minute precipitation step (model output; interpolated in most of the world). */
+data class NowcastStep(val timeIso: String, val precipMm: Double)
+
+/** Part of a forecast day: 0 night (00-06), 1 morning, 2 afternoon, 3 evening. */
+data class DayPart(val part: Int, val temperature: Double, val precipProbability: Int?, val weatherCode: Int)
+
+data class AqiHour(val timeIso: String, val usAqi: Int?, val euAqi: Int?)
 data class DayForecast(
     val dateIso: String,
     val weatherCode: Int,
@@ -53,14 +74,14 @@ data class DayForecast(
     val tempMin: Double,
     val sunriseIso: String,
     val sunsetIso: String,
-    val uvMax: Double,
-    val precipProbabilityMax: Int,
-    val precipSumMm: Double = 0.0,
-    val windSpeedMax: Double = 0.0,
-    val windGustsMax: Double = 0.0,
-    val windDirectionDominant: Int = 0,
-    val daylightSeconds: Int = 0,
-    val sunshineSeconds: Int = 0,
+    val uvMax: Double? = null,
+    val precipProbabilityMax: Int? = null,
+    val precipSumMm: Double? = null,
+    val windSpeedMax: Double? = null,
+    val windGustsMax: Double? = null,
+    val windDirectionDominant: Int? = null,
+    val daylightSeconds: Int? = null,
+    val sunshineSeconds: Int? = null,
 )
 
 /** CAMS air-quality snapshot (Open-Meteo air-quality API). Values in µg/m³ except CO (µg/m³ as reported). */
@@ -74,7 +95,30 @@ data class AirQuality(
     val sulphurDioxide: Double? = null,
     val ozone: Double? = null,
     val dust: Double? = null,
+    val aerosolOpticalDepth: Double? = null,
+    /** US AQI sub-index per pollutant; the largest one is the dominant pollutant. */
+    val subIndexUs: Map<String, Int> = emptyMap(),
+    /** Grains/m3, only present where CAMS Europe has data. */
+    val pollen: Map<String, Double> = emptyMap(),
+    val hourly: List<AqiHour> = emptyList(),
 )
+
+/**
+ * DAT-07: provenance stored WITH every cached dataset — when each section was
+ * fetched, which provider it came from, and the location's time zone.
+ * [air] is null when no air-quality payload was stored.
+ */
+data class SectionFetchTimes(
+    val current: Long,
+    val hourly: Long,
+    val daily: Long,
+    val air: Long? = null,
+) {
+    companion object {
+        fun all(fetchedAtMillis: Long, hasAir: Boolean): SectionFetchTimes =
+            SectionFetchTimes(fetchedAtMillis, fetchedAtMillis, fetchedAtMillis, if (hasAir) fetchedAtMillis else null)
+    }
+}
 
 data class WeatherReport(
     val city: City,
@@ -84,6 +128,17 @@ data class WeatherReport(
     val air: AirQuality? = null,
     val utcOffsetSec: Int = 12_600,
     val fetchedAtMillis: Long = System.currentTimeMillis(),
+    val nowcast: List<NowcastStep> = emptyList(),
+    val dayParts: Map<String, List<DayPart>> = emptyMap(),
+    /** Temperature at this same hour yesterday; null when unknown. */
+    val yesterdayTemp: Double? = null,
+    val past24hPrecipMm: Double? = null,
+    /** Provider/source name this dataset came from (DAT-07). */
+    val source: String = WeatherProviders.DEFAULT_SOURCE,
+    /** IANA time-zone id of the location as reported by the provider; null for old caches. */
+    val timeZoneId: String? = null,
+    /** Per-section fetch times (DAT-07/DAT-08); defaults to the single fetch moment. */
+    val sectionFetchedAt: SectionFetchTimes = SectionFetchTimes.all(fetchedAtMillis, air != null),
 ) {
     val aqiUs: Int? get() = air?.usAqi
     val pm25: Double? get() = air?.pm25

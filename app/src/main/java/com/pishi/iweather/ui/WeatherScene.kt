@@ -1,6 +1,9 @@
 package com.pishi.iweather.ui
 
+import android.app.ActivityManager
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
@@ -19,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.LayoutDirection
@@ -45,7 +49,7 @@ fun sceneFor(report: WeatherReport): SceneKind {
     val base = when (c.weatherCode) {
         0, 1 -> SceneKind.CLEAR
         2 -> SceneKind.PARTLY_CLOUDY
-        3 -> if (c.cloudCover < 80) SceneKind.CLOUDY else SceneKind.OVERCAST
+        3 -> if ((c.cloudCover ?: 100) < 80) SceneKind.CLOUDY else SceneKind.OVERCAST
         45, 48 -> SceneKind.FOG
         51, 53, 55 -> SceneKind.DRIZZLE
         56, 57, 66, 67 -> SceneKind.SLEET
@@ -56,12 +60,12 @@ fun sceneFor(report: WeatherReport): SceneKind {
         75, 86 -> SceneKind.BLIZZARD
         95 -> SceneKind.THUNDERSTORM
         96, 99 -> SceneKind.HAIL
-        else -> if (c.cloudCover >= 80) SceneKind.OVERCAST else SceneKind.CLOUDY
+        else -> if ((c.cloudCover ?: 0) >= 80) SceneKind.OVERCAST else SceneKind.CLOUDY
     }
     val dry = base == SceneKind.CLEAR || base == SceneKind.PARTLY_CLOUDY || base == SceneKind.CLOUDY
     return when {
         dry && dust >= 120.0 -> SceneKind.DUST
-        dry && c.windSpeed >= 35.0 -> SceneKind.WINDY
+        dry && (c.windSpeed ?: 0.0) >= 35.0 -> SceneKind.WINDY
         base == SceneKind.CLEAR && c.isDay && c.temperature >= 38.0 -> SceneKind.HOT
         else -> base
     }
@@ -95,22 +99,38 @@ fun SceneArt(
     animated: Boolean,
     thunder: Boolean,
     modifier: Modifier = Modifier,
+    windKmh: Float = 0f,
+    particleAmount: Float = 1f,
 ) {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     Box(modifier.aspectRatio(1104f / 660f)) {
-        Image(
-            painter = painterResource(sceneRes(scene, night)),
-            contentDescription = null,
-            contentScale = ContentScale.FillBounds,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { scaleX = if (rtl) -1f else 1f },
+        Crossfade(
+            targetState = sceneRes(scene, night),
+            modifier = Modifier.fillMaxSize(),
+            animationSpec = tween(if (animated) 600 else 0),
+            label = "scene",
+        ) { res ->
+            Image(
+                painter = painterResource(res),
+                contentDescription = null,
+                contentScale = ContentScale.FillBounds,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { scaleX = if (rtl) -1f else 1f },
+            )
+        }
+        val context = LocalContext.current
+        val lowRam = remember(context) {
+            context.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true
+        }
+        SceneParticles(
+            scene, night, animated, thunder, rtl,
+            if (lowRam) particleAmount * 0.5f else particleAmount,
+            (windKmh / 100f).coerceIn(0f, 0.45f),
+            Modifier.fillMaxSize(),
         )
-        SceneParticles(scene, night, animated, thunder, rtl, Modifier.fillMaxSize())
     }
 }
-
-private data class Mote(val x: Float, val y: Float, val v: Float)
 
 private data class ParticleSpec(
     val rain: Int = 0,
@@ -142,6 +162,23 @@ private fun specFor(scene: SceneKind, night: Boolean, thunder: Boolean): Particl
     SceneKind.FOG, SceneKind.OVERCAST, SceneKind.HOT -> ParticleSpec()
 }
 
+/**
+ * PRF-02: one particle kind as a flat [x, y, v] FloatArray. The draw loop
+ * indexes it directly — no per-frame iterators, no per-particle objects.
+ */
+private class ParticleField(val data: FloatArray) {
+    val count: Int get() = data.size / 3
+}
+
+private class ParticleSet(
+    val rain: ParticleField,
+    val snow: ParticleField,
+    val hail: ParticleField,
+    val stars: ParticleField,
+    val streaks: ParticleField,
+    val dust: ParticleField,
+)
+
 @Composable
 private fun SceneParticles(
     scene: SceneKind,
@@ -149,9 +186,19 @@ private fun SceneParticles(
     animated: Boolean,
     thunder: Boolean,
     rtl: Boolean,
+    particleAmount: Float,
+    windSlant: Float,
     modifier: Modifier,
 ) {
-    val spec = remember(scene, night, thunder) { specFor(scene, night, thunder) }
+    val spec = remember(scene, night, thunder, particleAmount, windSlant) {
+        val base = specFor(scene, night, thunder)
+        base.copy(
+            rain = (base.rain * particleAmount).toInt(), snow = (base.snow * particleAmount).toInt(),
+            hail = (base.hail * particleAmount).toInt(), stars = (base.stars * particleAmount).toInt(),
+            streaks = (base.streaks * particleAmount).toInt(), dust = (base.dust * particleAmount).toInt(),
+            slant = base.slant + windSlant,
+        )
+    }
     if (!spec.any) return
 
     // The frame clock is only READ inside the draw lambda, so a new frame invalidates drawing
@@ -168,10 +215,22 @@ private fun SceneParticles(
             }
         }
     }
-    val motes = remember(scene, night) {
+    val motes = remember(scene, night, particleAmount) {
         val r = Random(scene.ordinal * 31 + if (night) 7 else 3)
-        fun list(n: Int) = List(n) { Mote(r.nextFloat(), r.nextFloat(), 0.6f + r.nextFloat() * 0.8f) }
-        MoteSet(list(spec.rain), list(spec.snow), list(spec.hail), list(spec.stars), list(spec.streaks), list(spec.dust))
+        fun field(n: Int): ParticleField {
+            val data = FloatArray(n * 3)
+            var i = 0
+            repeat(n) {
+                data[i] = r.nextFloat()
+                data[i + 1] = r.nextFloat()
+                data[i + 2] = 0.6f + r.nextFloat() * 0.8f
+                i += 3
+            }
+            return ParticleField(data)
+        }
+        // Same build order as before, so the seeded field is unchanged.
+        ParticleSet(field(spec.rain), field(spec.snow), field(spec.hail),
+            field(spec.stars), field(spec.streaks), field(spec.dust))
     }
     val rainColor = if (night) Color(0xFF8FA6FF) else Color(0xFFC4D8FF)
 
@@ -180,71 +239,97 @@ private fun SceneParticles(
         val h = size.height
         val t = frameMs / 1000f
         val dir = if (rtl) 1f else -1f // the art leans its rain toward the sun's opposite side; mirror in RTL
+        val dens = density
 
-        for (d in motes.rain) {
-            val prog = (d.y + t * d.v * 0.9f) % 1f
+        // PRF-02: index loops over flat arrays; colors hoisted out of the
+        // per-particle path (Color/Offset are value classes, but the alpha
+        // math and constructor calls still ran per particle per frame).
+        val rain = motes.rain.data
+        var i = 0
+        while (i < rain.size) {
+            val x0 = rain[i]; val y0 = rain[i + 1]; val v = rain[i + 2]; i += 3
+            val prog = (y0 + t * v * 0.9f) % 1f
             val y = prog * h
-            val len = h * (0.045f + 0.035f * d.v)
-            val x = (((d.x * w + dir * spec.slant * y) % w) + w) % w
+            val len = h * (0.045f + 0.035f * v)
+            val x = (((x0 * w + dir * spec.slant * y) % w) + w) % w
             drawLine(
-                color = rainColor.copy(alpha = 0.35f + 0.3f * d.v / 1.4f),
+                color = rainColor.copy(alpha = 0.35f + 0.3f * v / 1.4f),
                 start = Offset(x, y),
                 end = Offset(x + dir * spec.slant * len, y + len),
-                strokeWidth = (0.7f + d.v) * density,
+                strokeWidth = (0.7f + v) * dens,
                 cap = StrokeCap.Round,
             )
         }
-        for (d in motes.hail) {
-            val prog = (d.y + t * d.v * 1.1f) % 1f
+        val hailTrail = HAIL_TRAIL
+        val hailCore = HAIL_CORE
+        val hail = motes.hail.data
+        i = 0
+        while (i < hail.size) {
+            val x0 = hail[i]; val y0 = hail[i + 1]; val v = hail[i + 2]; i += 3
+            val prog = (y0 + t * v * 1.1f) % 1f
             val y = prog * h
-            val x = (((d.x * w + dir * 0.25f * y) % w) + w) % w
+            val x = (((x0 * w + dir * 0.25f * y) % w) + w) % w
             drawLine(
-                Color(0xFFCFE0FF).copy(alpha = 0.25f),
-                Offset(x, y), Offset(x - dir * 0.3f * 22f * density, y - 22f * density),
-                strokeWidth = 2f * density, cap = StrokeCap.Round,
+                hailTrail,
+                Offset(x, y), Offset(x - dir * 0.3f * 22f * dens, y - 22f * dens),
+                strokeWidth = 2f * dens, cap = StrokeCap.Round,
             )
-            drawCircle(Color(0xFFF2F7FF), radius = (2.2f + d.v * 1.6f) * density, center = Offset(x, y))
+            drawCircle(hailCore, radius = (2.2f + v * 1.6f) * dens, center = Offset(x, y))
         }
-        for (d in motes.snow) {
-            val prog = (d.y + t * d.v * 0.07f) % 1f
+        val snow = motes.snow.data
+        i = 0
+        while (i < snow.size) {
+            val x0 = snow[i]; val y0 = snow[i + 1]; val v = snow[i + 2]; i += 3
+            val prog = (y0 + t * v * 0.07f) % 1f
             val y = prog * h
-            val x = d.x * w + sin(t * 0.9f + d.y * 20f) * 9f * density
-            drawCircle(Color.White.copy(alpha = 0.55f + 0.35f * (d.v / 1.4f)), radius = (1.1f + d.v * 1.5f) * density, center = Offset(x, y))
+            val x = x0 * w + sin(t * 0.9f + y0 * 20f) * 9f * dens
+            drawCircle(Color.White.copy(alpha = 0.55f + 0.35f * (v / 1.4f)), radius = (1.1f + v * 1.5f) * dens, center = Offset(x, y))
         }
-        for (s in motes.stars) {
-            val twinkle = 0.3f + 0.7f * (0.5f + 0.5f * sin(t * (1f + s.v * 1.6f) + s.x * 40f))
+        val starColor = STAR_COLOR
+        val stars = motes.stars.data
+        i = 0
+        while (i < stars.size) {
+            val x0 = stars[i]; val y0 = stars[i + 1]; val v = stars[i + 2]; i += 3
+            val twinkle = 0.3f + 0.7f * (0.5f + 0.5f * sin(t * (1f + v * 1.6f) + x0 * 40f))
             drawCircle(
-                Color(0xFFE8E2FF).copy(alpha = 0.85f * twinkle),
-                radius = (0.6f + s.v * 0.9f) * density,
-                center = Offset(s.x * w, s.y * h * 0.58f),
+                starColor.copy(alpha = 0.85f * twinkle),
+                radius = (0.6f + v * 0.9f) * dens,
+                center = Offset(x0 * w, y0 * h * 0.58f),
             )
         }
-        for (d in motes.streaks) {
-            val travel = ((d.x + t * 0.09f * d.v) % 1.3f) - 0.15f
+        val streakColor = STREAK_COLOR
+        val streaks = motes.streaks.data
+        i = 0
+        while (i < streaks.size) {
+            val x0 = streaks[i]; val y0 = streaks[i + 1]; val v = streaks[i + 2]; i += 3
+            val travel = ((x0 + t * 0.09f * v) % 1.3f) - 0.15f
             val x = (if (rtl) 1f - travel else travel) * w
-            val y = d.y * h * 0.85f
-            val len = w * 0.07f * d.v * (if (rtl) -1f else 1f)
-            drawLine(Color.White.copy(alpha = 0.22f), Offset(x, y), Offset(x + len, y + h * 0.004f), strokeWidth = 1.2f * density, cap = StrokeCap.Round)
+            val y = y0 * h * 0.85f
+            val len = w * 0.07f * v * (if (rtl) -1f else 1f)
+            drawLine(streakColor, Offset(x, y), Offset(x + len, y + h * 0.004f), strokeWidth = 1.2f * dens, cap = StrokeCap.Round)
         }
-        for (d in motes.dust) {
-            val x = ((d.x + t * 0.05f * d.v) % 1f) * w
-            val y = (d.y + sin(t * 0.4f + d.x * 9f) * 0.015f) * h
-            drawCircle(Color(0xFFF2CF98).copy(alpha = 0.55f), radius = (0.7f + d.v * 0.9f) * density, center = Offset(x, y))
+        val dustColor = DUST_COLOR
+        val dust = motes.dust.data
+        i = 0
+        while (i < dust.size) {
+            val x0 = dust[i]; val y0 = dust[i + 1]; val v = dust[i + 2]; i += 3
+            val x = ((x0 + t * 0.05f * v) % 1f) * w
+            val y = (y0 + sin(t * 0.4f + x0 * 9f) * 0.015f) * h
+            drawCircle(dustColor, radius = (0.7f + v * 0.9f) * dens, center = Offset(x, y))
         }
-        if (spec.flash) {
+        if (spec.flash && animated) {
             val cycle = t % 6f
             if (cycle < 0.12f || (cycle > 0.26f && cycle < 0.34f)) {
-                drawRect(Color.White.copy(alpha = 0.16f))
+                drawRect(FLASH_COLOR)
             }
         }
     }
 }
 
-private class MoteSet(
-    val rain: List<Mote>,
-    val snow: List<Mote>,
-    val hail: List<Mote>,
-    val stars: List<Mote>,
-    val streaks: List<Mote>,
-    val dust: List<Mote>,
-)
+// PRF-02: particle colors as constants, built once — not per particle per frame.
+private val HAIL_TRAIL = Color(0xFFCFE0FF).copy(alpha = 0.25f)
+private val HAIL_CORE = Color(0xFFF2F7FF)
+private val STAR_COLOR = Color(0xFFE8E2FF)
+private val STREAK_COLOR = Color.White.copy(alpha = 0.22f)
+private val DUST_COLOR = Color(0xFFF2CF98).copy(alpha = 0.55f)
+private val FLASH_COLOR = Color.White.copy(alpha = 0.16f)

@@ -27,7 +27,7 @@ object Insights {
             kind == SkyKind.CLEAR_NIGHT ->
                 if (fa) "شبِ صاف و آروم؛ بهترین وقت برای یه پیاده‌روی کوتاه و نگاه به آسمون."
                 else "A clear, calm night; perfect for a short walk and some stargazing."
-            kind == SkyKind.RAIN && c.precipitation > 2 ->
+            kind == SkyKind.RAIN && (c.precipitation ?: 0.0) > 2 ->
                 if (fa) "بارون حسابی می‌باره؛ صدای بارون رو مهمونِ امروز بدون."
                 else "It's properly raining; let the sound of rain be today's guest."
             kind == SkyKind.RAIN ->
@@ -42,7 +42,7 @@ object Insights {
             kind == SkyKind.FOG ->
                 if (fa) "مه همه‌جا رو گرفته؛ با احتیاط و چراغ روشن حرکت کن."
                 else "Fog everywhere; move carefully and keep your lights on."
-            c.windSpeed > 30 ->
+            (c.windSpeed ?: 0.0) > 30 ->
                 if (fa) "باد امروز حرف اول رو می‌زنه؛ مواظب وسایل سبک تو بالکن باش."
                 else "Wind runs the show today; watch light items on the balcony."
             else ->
@@ -53,8 +53,8 @@ object Insights {
 
     fun clothing(report: WeatherReport, st: AppSettings): Insight {
         val fa = st.isFa
-        val t = report.current.feelsLike
-        val rainy = report.hourly.take(6).any { it.precipProbability >= 50 }
+        val t = report.current.feelsLike ?: report.current.temperature
+        val rainy = report.hourly.take(6).any { (it.precipProbability ?: 0) >= 50 }
         val base = when {
             t < 0 -> if (fa) "کاپشن ضخیم، کلاه و دستکش؛ سرما استخون‌سوزه." else "Heavy coat, hat and gloves; the cold bites to the bone."
             t < 8 -> if (fa) "یه کاپشن گرم بپوش؛ لایه‌لایه لباس پوشیدن بهترین کاره." else "Wear a warm coat; layering works best."
@@ -71,22 +71,22 @@ object Insights {
     fun rainWindow(report: WeatherReport, st: AppSettings): Insight? {
         val fa = st.isFa
         val hours = report.hourly
-        val startIdx = hours.indexOfFirst { it.precipProbability >= 50 }
+        val startIdx = hours.indexOfFirst { (it.precipProbability ?: 0) >= 50 }
         if (startIdx < 0) return null
         var endIdx = startIdx
         for (i in startIdx until hours.size) {
-            if (hours[i].precipProbability >= 50) endIdx = i else if (i > endIdx + 1) break
+            if ((hours[i].precipProbability ?: 0) >= 50) endIdx = i else if (i > endIdx + 1) break
         }
         val start = hours[startIdx]
         val end = hours[endIdx]
-        val maxProb = hours.subList(startIdx, endIdx + 1).maxOf { it.precipProbability }
-        val mm = hours.subList(startIdx, endIdx + 1).sumOf { it.precipitationMm }
+        val maxProb = hours.subList(startIdx, endIdx + 1).mapNotNull { it.precipProbability }.maxOrNull() ?: 0
+        val mm = hours.subList(startIdx, endIdx + 1).sumOf { it.precipitationMm ?: 0.0 }
         val startClock = Fmt.clock(start.hourLabel, st)
         val endClock = Fmt.clock(end.hourLabel, st)
         return if (fa) {
             val mmText = if (mm >= 0.5) "، مجموعاً حدود ${Fmt.precip(mm, st)}" else ""
-            if (startIdx == 0) Insight("🌧️", "بارش محتمل است و احتمالاً تا ساعت $endClock ادامه دارد (اوج احتمال ${Fmt.percent(maxProb, st.lang)}$mmText).")
-            else Insight("🌧️", "از ساعت $startClock بارش محتمل می‌شود و احتمالاً تا ساعت $endClock ادامه دارد (اوج احتمال ${Fmt.percent(maxProb, st.lang)}$mmText).")
+            if (startIdx == 0) Insight("🌧️", "بارش محتمل است و احتمالاً تا ساعت $endClock ادامه دارد (اوج احتمال ${Fmt.percent(maxProb, st)}$mmText).")
+            else Insight("🌧️", "از ساعت $startClock بارش محتمل می‌شود و احتمالاً تا ساعت $endClock ادامه دارد (اوج احتمال ${Fmt.percent(maxProb, st)}$mmText).")
         } else {
             val mmText = if (mm >= 0.5) ", about ${Fmt.precip(mm, st)} in total" else ""
             if (startIdx == 0) Insight("🌧️", "Rain is likely and may continue until $endClock (peak chance ${maxProb}%$mmText).")
@@ -97,7 +97,9 @@ object Insights {
     /** Pressure trend from hourly surface pressure: now vs +6h. */
     fun pressureTrend(report: WeatherReport, lang: Lang): String {
         if (report.hourly.size < 7) return "—"
-        val diff = report.hourly[6].pressure - report.hourly[0].pressure
+        val p0 = report.hourly[0].pressure ?: return "—"
+        val p6 = report.hourly[6].pressure ?: return "—"
+        val diff = p6 - p0
         val fa = lang == Lang.FA
         return when {
             diff >= 1.5 -> if (fa) "رو به افزایش ↗ (هوا پایدارتر می‌شود)" else "Rising ↗ (more stable weather)"
@@ -134,49 +136,83 @@ object Insights {
         val parts = ArrayList<String>()
         if (fa) {
             parts += "$label؛ بیشینه ${Fmt.temp(day.tempMax, st)} و کمینه ${Fmt.temp(day.tempMin, st)}"
-            if (day.precipSumMm >= 0.5) parts += "مجموع بارش حدود ${Fmt.precip(day.precipSumMm, st)} (احتمال ${Fmt.percent(day.precipProbabilityMax, st.lang)})"
-            else if (day.precipProbabilityMax >= 30) parts += "احتمال بارش ${Fmt.percent(day.precipProbabilityMax, st.lang)}"
-            if (day.windGustsMax >= 50) parts += "تندباد تا ${Fmt.wind(day.windGustsMax, st)}"
-            else if (day.windSpeedMax >= 25) parts += "باد تا ${Fmt.wind(day.windSpeedMax, st)} از سمت ${windDirection(day.windDirectionDominant, st.lang)}"
-            if (day.uvMax >= 8) parts += "UV بالا (${Fmt.num(day.uvMax.roundToInt(), st.lang)})"
+            val precipSum = day.precipSumMm
+            val precipProb = day.precipProbabilityMax
+            if (precipSum != null && precipSum >= 0.5) {
+                parts += if (precipProb != null) {
+                    "مجموع بارش حدود ${Fmt.precip(precipSum, st)} (احتمال ${Fmt.percent(precipProb, st)})"
+                } else {
+                    "مجموع بارش حدود ${Fmt.precip(precipSum, st)}"
+                }
+            } else if (precipProb != null && precipProb >= 30) {
+                parts += "احتمال بارش ${Fmt.percent(precipProb, st)}"
+            }
+            val gustsMax = day.windGustsMax
+            val windMax = day.windSpeedMax
+            if (gustsMax != null && gustsMax >= 50) parts += "تندباد تا ${Fmt.wind(gustsMax, st)}"
+            else if (windMax != null && windMax >= 25) {
+                val dir = day.windDirectionDominant?.let { " از سمت ${windDirection(it, st.lang)}" } ?: ""
+                parts += "باد تا ${Fmt.wind(windMax, st)}$dir"
+            }
+            val uv = day.uvMax
+            if (uv != null && uv >= 8) parts += "UV بالا (${Fmt.num(uv.roundToInt(), st)})"
             return parts.joinToString("؛ ") + "."
         }
         parts += "$label; high ${Fmt.temp(day.tempMax, st)}, low ${Fmt.temp(day.tempMin, st)}"
-        if (day.precipSumMm >= 0.5) parts += "total precipitation about ${Fmt.precip(day.precipSumMm, st)} (${day.precipProbabilityMax}% chance)"
-        else if (day.precipProbabilityMax >= 30) parts += "${day.precipProbabilityMax}% chance of precipitation"
-        if (day.windGustsMax >= 50) parts += "gusts up to ${Fmt.wind(day.windGustsMax, st)}"
-        else if (day.windSpeedMax >= 25) parts += "wind up to ${Fmt.wind(day.windSpeedMax, st)} from the ${windDirection(day.windDirectionDominant, st.lang)}"
-        if (day.uvMax >= 8) parts += "high UV (${day.uvMax.roundToInt()})"
+        val precipSum = day.precipSumMm
+        val precipProb = day.precipProbabilityMax
+        if (precipSum != null && precipSum >= 0.5) {
+            parts += if (precipProb != null) {
+                "total precipitation about ${Fmt.precip(precipSum, st)} ($precipProb% chance)"
+            } else {
+                "total precipitation about ${Fmt.precip(precipSum, st)}"
+            }
+        } else if (precipProb != null && precipProb >= 30) {
+            parts += "$precipProb% chance of precipitation"
+        }
+        val gustsMax = day.windGustsMax
+        val windMax = day.windSpeedMax
+        if (gustsMax != null && gustsMax >= 50) parts += "gusts up to ${Fmt.wind(gustsMax, st)}"
+        else if (windMax != null && windMax >= 25) {
+            val dir = day.windDirectionDominant?.let { " from the ${windDirection(it, st.lang)}" } ?: ""
+            parts += "wind up to ${Fmt.wind(windMax, st)}$dir"
+        }
+        val uv = day.uvMax
+        if (uv != null && uv >= 8) parts += "high UV (${uv.roundToInt()})"
         return parts.joinToString("; ") + "."
     }
 
     /** Typed, threshold-aware alerts for today/tomorrow. Types let notifications filter and dedupe. */
+    /** CUR-08 pure rule: the alert the top-of-home banner shows; null hides the banner. */
+    fun bannerAlert(alerts: List<AlertItem>): AlertItem? = alerts.firstOrNull()
+
     fun alerts(report: WeatherReport, st: AppSettings, th: AlertThresholds = st.thresholds): List<AlertItem> {
         val fa = st.isFa
         val out = ArrayList<AlertItem>()
         val next12 = report.hourly.take(12)
-        val maxPrecip = next12.maxOfOrNull { it.precipProbability } ?: 0
+        val maxPrecip = next12.mapNotNull { it.precipProbability }.maxOrNull() ?: 0
         if (maxPrecip >= 60) out += AlertItem(AlertType.RAIN, "☔",
-            if (fa) "احتمال بارون تو ۱۲ ساعت آینده بالاست (${Fmt.percent(maxPrecip, st.lang)})؛ چتر یادت نره."
+            if (fa) "احتمال بارون تو ${Fmt.num(12, st)} ساعت آینده بالاست (${Fmt.percent(maxPrecip, st)})؛ چتر یادت نره."
             else "High chance of rain in the next 12 hours (${maxPrecip}%); don't forget an umbrella.")
         else if (maxPrecip >= 35) out += AlertItem(AlertType.RAIN, "🌂",
-            if (fa) "ممکنه بارون بیاد (${Fmt.percent(maxPrecip, st.lang)})؛ اگه مسیرت طولانیه، چتر بردار."
+            if (fa) "ممکنه بارون بیاد (${Fmt.percent(maxPrecip, st)})؛ اگه مسیرت طولانیه، چتر بردار."
             else "It might rain (${maxPrecip}%); take an umbrella if your trip is long.")
         val today: DayForecast? = report.daily.firstOrNull()
         if (today != null && today.weatherCode in 95..99) out += AlertItem(AlertType.STORM, "⛈️",
             if (fa) "امروز رعدوبرق پیش‌بینی شده؛ هنگام رعد از فضای باز و زیر درخت دوری کن."
             else "Thunderstorms forecast today; avoid open spaces and trees during thunder.")
-        if (today != null && today.uvMax >= 8) out += AlertItem(AlertType.UV, "🧴",
-            if (fa) "شاخص UV امروز بالاست (${Fmt.num(today.uvMax.roundToInt(), st.lang)})؛ ضدآفتاب و عینک فراموش نشه."
-            else "UV index is high today (${today.uvMax.roundToInt()}); don't forget sunscreen and sunglasses.")
-        if (report.current.windSpeed >= 40) out += AlertItem(AlertType.WIND, "💨",
-            if (fa) "باد شدیده (${Fmt.wind(report.current.windSpeed, st)})؛ مراقب باش."
-            else "Strong wind right now (${Fmt.wind(report.current.windSpeed, st)}); be careful.")
-        val maxGust = maxOf(report.current.windGusts, today?.windGustsMax ?: 0.0, next12.maxOfOrNull { it.windGusts } ?: 0.0)
+        val todayUv = today?.uvMax
+        if (todayUv != null && todayUv >= 8) out += AlertItem(AlertType.UV, "🧴",
+            if (fa) "شاخص UV امروز بالاست (${Fmt.num(todayUv.roundToInt(), st)})؛ ضدآفتاب و عینک فراموش نشه."
+            else "UV index is high today (${todayUv.roundToInt()}); don't forget sunscreen and sunglasses.")
+        if ((report.current.windSpeed ?: 0.0) >= 40) out += AlertItem(AlertType.WIND, "💨",
+            if (fa) "باد شدیده (${Fmt.wind(report.current.windSpeed ?: 0.0, st)})؛ مراقب باش."
+            else "Strong wind right now (${Fmt.wind(report.current.windSpeed ?: 0.0, st)}); be careful.")
+        val maxGust = listOfNotNull(report.current.windGusts, today?.windGustsMax, next12.mapNotNull { it.windGusts }.maxOrNull()).maxOrNull() ?: 0.0
         if (maxGust >= th.windGust) out += AlertItem(AlertType.WIND, "🌪️",
             if (fa) "تندباد شدید در راه است (تا ${Fmt.wind(maxGust, st)})؛ وسایل سبک را محکم کن."
             else "Severe gusts ahead (up to ${Fmt.wind(maxGust, st)}); secure light objects.")
-        if (today != null && today.weatherCode in 71..86) out += AlertItem(AlertType.SNOW, "❄️",
+        if (today != null && (today.weatherCode in 71..77 || today.weatherCode in 85..86)) out += AlertItem(AlertType.SNOW, "❄️",
             if (fa) "امروز بارش برف پیش‌بینی شده؛ زنجیرچرخ و زمان اضافه برای مسیر در نظر بگیر."
             else "Snowfall forecast today; consider snow chains and extra travel time.")
         if (today != null && today.tempMax >= th.tempHigh) out += AlertItem(AlertType.HEAT, "🔥",
@@ -193,10 +229,10 @@ object Insights {
         report.aqiUs?.let { aqi ->
             when {
                 aqi >= th.aqi -> out += AlertItem(AlertType.AQI, "😷",
-                    if (fa) "کیفیت هوا ناسالمه (AQI ${Fmt.num(aqi, st.lang)})؛ ماسک بزن و فعالیت سنگین بیرون رو کم کن."
+                    if (fa) "کیفیت هوا ناسالمه (AQI ${Fmt.num(aqi, st)})؛ ماسک بزن و فعالیت سنگین بیرون رو کم کن."
                     else "Air quality is unhealthy (AQI $aqi); wear a mask and cut heavy outdoor activity.")
                 aqi > 100 -> out += AlertItem(AlertType.AQI, "🌫️",
-                    if (fa) "کیفیت هوا برای گروه‌های حساس ناسالمه (AQI ${Fmt.num(aqi, st.lang)})."
+                    if (fa) "کیفیت هوا برای گروه‌های حساس ناسالمه (AQI ${Fmt.num(aqi, st)})."
                     else "Air quality is unhealthy for sensitive groups (AQI $aqi).")
             }
         }
@@ -217,9 +253,9 @@ object Insights {
     fun activities(report: WeatherReport, lang: Lang): List<ActivityScore> {
         val fa = lang == Lang.FA
         val c = report.current
-        val rainProb = report.hourly.take(4).maxOfOrNull { it.precipProbability } ?: 0
+        val rainProb = report.hourly.take(4).mapNotNull { it.precipProbability }.maxOrNull() ?: 0
         val kind = wmoInfo(c.weatherCode, c.isDay).kind
-        val visibilityKm = (report.hourly.firstOrNull()?.visibilityM ?: 20_000.0) / 1000.0
+        val visibilityKm = report.hourly.firstOrNull()?.visibilityM?.div(1000.0)
 
         fun clamp(v: Int) = v.coerceIn(0, 100)
         fun dev(value: Double, ideal: Double, k: Int) = (kotlin.math.abs(value - ideal) * k).toInt()
@@ -233,13 +269,13 @@ object Insights {
         val snow = kind == SkyKind.SNOW
 
         val runScore = clamp(
-            100 - dev(c.feelsLike, 14.0, 3) -
+            100 - dev(c.feelsLike ?: c.temperature, 14.0, 3) -
                 (if (rainProb > 50) 45 else if (rainProb > 25) 20 else 0) -
-                (if (c.windSpeed > 30) 20 else 0) -
+                (if ((c.windSpeed ?: 0.0) > 30) 20 else 0) -
                 (if (aqi > 120) 50 else 0)
         )
         val walkScore = clamp(
-            95 - dev(c.feelsLike, 20.0, 2) -
+            95 - dev(c.feelsLike ?: c.temperature, 20.0, 2) -
                 (if (rainProb > 60) 50 else if (rainProb > 30) 20 else 0) -
                 (if (storm) 60 else 0)
         )
@@ -257,23 +293,23 @@ object Insights {
                 (if (fog) 55 else 0) -
                 (if (snow) 45 else 0) -
                 (if (rainProb > 70) 30 else if (rainProb > 40) 15 else 0) -
-                (if (c.windSpeed > 45) 25 else 0) -
-                (if (visibilityKm < 1) 40 else if (visibilityKm < 4) 15 else 0)
+                (if ((c.windSpeed ?: 0.0) > 45) 25 else 0) -
+                (if (visibilityKm != null && visibilityKm < 1) 40 else if (visibilityKm != null && visibilityKm < 4) 15 else 0)
         )
         val cycleScore = clamp(
-            95 - dev(c.feelsLike, 18.0, 2) -
+            95 - dev(c.feelsLike ?: c.temperature, 18.0, 2) -
                 (if (rainProb > 40) 40 else if (rainProb > 20) 15 else 0) -
-                (if (c.windSpeed > 25) 30 else if (c.windSpeed > 15) 10 else 0) -
+                (if ((c.windSpeed ?: 0.0) > 25) 30 else if ((c.windSpeed ?: 0.0) > 15) 10 else 0) -
                 (if (aqi > 120) 45 else 0) -
                 (if (storm) 70 else 0)
         )
         val hikeScore = clamp(
-            95 - dev(c.feelsLike, 16.0, 2) -
+            95 - dev(c.feelsLike ?: c.temperature, 16.0, 2) -
                 (if (rainProb > 50) 45 else if (rainProb > 25) 20 else 0) -
                 (if (storm) 80 else 0) -
                 (if (fog) 35 else 0) -
-                (if (visibilityKm < 2) 25 else 0) -
-                (if (c.windGusts > 50) 30 else 0)
+                (if (visibilityKm != null && visibilityKm < 2) 25 else 0) -
+                (if ((c.windGusts ?: 0.0) > 50) 30 else 0)
         )
         fun note(score: Int, good: String, mid: String, bad: String) =
             if (score >= 70) good else if (score >= 40) mid else bad
@@ -298,12 +334,12 @@ object Insights {
     /** 0..100 "how pleasant is it outside right now" — temperature feel, rain, wind and air quality. */
     fun comfortScore(report: WeatherReport): Int {
         val c = report.current
-        val rainProb = report.hourly.take(4).maxOfOrNull { it.precipProbability } ?: 0
+        val rainProb = report.hourly.take(4).mapNotNull { it.precipProbability }.maxOrNull() ?: 0
         val aqi = report.aqiUs ?: 0
         val kind = wmoInfo(c.weatherCode, c.isDay).kind
-        val tempPenalty = (kotlin.math.abs(c.feelsLike - 21.0) * 3.0).toInt()
+        val tempPenalty = (kotlin.math.abs((c.feelsLike ?: c.temperature) - 21.0) * 3.0).toInt()
         val rainPenalty = if (rainProb > 70) 30 else if (rainProb > 40) 15 else if (rainProb > 20) 5 else 0
-        val windPenalty = if (c.windSpeed > 50) 30 else if (c.windSpeed > 35) 18 else if (c.windSpeed > 20) 7 else 0
+        val windPenalty = if ((c.windSpeed ?: 0.0) > 50) 30 else if ((c.windSpeed ?: 0.0) > 35) 18 else if ((c.windSpeed ?: 0.0) > 20) 7 else 0
         val airPenalty = if (aqi > 200) 40 else if (aqi > 150) 28 else if (aqi > 100) 15 else if (aqi > 50) 4 else 0
         val skyPenalty = if (kind == SkyKind.STORM) 30 else if (kind == SkyKind.FOG) 10 else 0
         return (100 - tempPenalty - rainPenalty - windPenalty - airPenalty - skyPenalty).coerceIn(0, 100)
@@ -344,6 +380,8 @@ object Insights {
         }
     }
 
+    fun uvLabel(uv: Double?, lang: Lang): String = uv?.let { uvLabel(it, lang) } ?: "—"
+
     fun uvLabel(uv: Double, lang: Lang): String {
         val fa = lang == Lang.FA
         return when {
@@ -354,6 +392,8 @@ object Insights {
             else -> if (fa) "شدید" else "Extreme"
         }
     }
+
+    fun windDirection(deg: Int?, lang: Lang): String = deg?.let { windDirection(it, lang) } ?: "—"
 
     fun windDirection(deg: Int, lang: Lang): String {
         val dirs = if (lang == Lang.FA)

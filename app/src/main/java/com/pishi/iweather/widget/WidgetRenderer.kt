@@ -7,21 +7,21 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
-import com.pishi.iweather.MainActivity
 import com.pishi.iweather.R
+import com.pishi.iweather.data.City
 import com.pishi.iweather.data.POPULAR_IRAN_CITIES
 import com.pishi.iweather.data.SkyKind
 import com.pishi.iweather.data.WeatherStore
+import com.pishi.iweather.data.cityLocalAt
 import com.pishi.iweather.data.wmoInfo
+import com.pishi.iweather.system.DeepLink
 import com.pishi.iweather.util.Dates
 import com.pishi.iweather.util.Fmt
 import com.pishi.iweather.util.Insights
 import com.pishi.iweather.util.SettingsStore
 import com.pishi.iweather.util.strings
-import java.text.SimpleDateFormat
+import com.pishi.iweather.util.xs
 import java.time.LocalDate
-import java.util.Date
-import java.util.Locale
 import kotlin.math.roundToInt
 
 /** Builds the RemoteViews for one widget instance from the shared caches. */
@@ -37,16 +37,23 @@ object WidgetRenderer {
         options: Bundle? = null,
     ): RemoteViews {
         val st = SettingsStore(context).load()
-        val s = strings(st.lang)
+        val s = strings(st)
         val cfg = WidgetConfigStore.load(context, appWidgetId)
         val city = cfg.city() ?: WeatherStore.savedCity(context) ?: POPULAR_IRAN_CITIES.first()
         val report = WidgetData.load(context, city)
 
         if (report == null) {
+            // WDG-07: explicit no-data state — city, reason, and a refresh
+            // action; never blank, never invented values.
             val views = RemoteViews(context.packageName, R.layout.widget_empty)
+            views.setTextViewText(R.id.w_city, city.name)
             views.setTextViewText(R.id.w_no_data, s.wNoData)
             views.setInt(R.id.widget_root, "setBackgroundResource", bgFor(cfg.style, null))
-            views.setOnClickPendingIntent(R.id.widget_root, openAppIntent(context))
+            views.setOnClickPendingIntent(R.id.widget_root, openAppIntent(context, cfg.city(), appWidgetId))
+            views.setOnClickPendingIntent(
+                R.id.w_refresh,
+                refreshIntent(context, providerClass, appWidgetId),
+            )
             return views
         }
 
@@ -54,12 +61,19 @@ object WidgetRenderer {
         val info = wmoInfo(cur.weatherCode, cur.isDay)
         val label = if (st.isFa) info.labelFa else info.labelEn
         val today = report.daily.firstOrNull()
-        val tall = size == WidgetSize.LARGE &&
-            (options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0) ?: 0) >= 200
-        val layout = when (size) {
-            WidgetSize.SMALL -> R.layout.widget_small
-            WidgetSize.MEDIUM -> R.layout.widget_medium
-            WidgetSize.LARGE -> if (tall) R.layout.widget_large_tall else R.layout.widget_large
+        // WDG-05: layout follows the instance's real size, so resizing a
+        // widget reflows it instead of stretching one fixed layout.
+        val kind = widgetLayoutFor(
+            size,
+            options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) ?: 0,
+            options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0) ?: 0,
+        )
+        val tall = kind == WidgetLayoutKind.LARGE_TALL
+        val layout = when (kind) {
+            WidgetLayoutKind.SMALL -> R.layout.widget_small
+            WidgetLayoutKind.MEDIUM -> R.layout.widget_medium
+            WidgetLayoutKind.LARGE -> R.layout.widget_large
+            WidgetLayoutKind.LARGE_TALL -> R.layout.widget_large_tall
         }
         val views = RemoteViews(context.packageName, layout)
         views.setInt(R.id.widget_root, "setBackgroundResource", bgFor(cfg.style, info.kind))
@@ -73,15 +87,31 @@ object WidgetRenderer {
                 "${Fmt.temp(today.tempMin, st)} / ${Fmt.temp(today.tempMax, st)}",
             )
         }
-        val updated = SimpleDateFormat("HH:mm", Locale.US).format(Date(report.fetchedAtMillis))
-        views.setTextViewText(R.id.w_updated, "${s.wUpdated} ${Fmt.num(updated, st.lang)}")
-        views.setOnClickPendingIntent(R.id.widget_root, openAppIntent(context))
+        // WDG-07: real fetch time in the city's own clock (12/24h + digits per
+        // setting), with an explicit stale/offline label past the TTL — stale
+        // cache is shown with its age, never passed off as fresh.
+        val fetchedLocal = report.cityLocalAt(report.fetchedAtMillis)
+        val updated = Fmt.clock(fetchedLocal.hour * 60 + fetchedLocal.minute, st)
+        val now = System.currentTimeMillis()
+        val dataState = widgetDataState(true, report.fetchedAtMillis, now)
+        val age = widgetAgeText(now - report.fetchedAtMillis, st)
+        val x = xs(st)
+        views.setTextViewText(
+            R.id.w_updated,
+            when (dataState) {
+                WidgetDataState.FRESH, WidgetDataState.NO_DATA -> "${s.wUpdated} $updated"
+                WidgetDataState.STALE -> "⚠️ ${s.wUpdated} $updated · ${x.wAge(age)}"
+                WidgetDataState.OLD -> "⚠️ ${x.wOffline} · ${s.wUpdated} $updated · ${x.wAge(age)}"
+            },
+        )
+        views.setOnClickPendingIntent(R.id.widget_root, openAppIntent(context, cfg.city(), appWidgetId))
 
-        if (size != WidgetSize.SMALL) {
-            views.setOnClickPendingIntent(
-                R.id.w_refresh,
-                refreshIntent(context, providerClass, appWidgetId),
-            )
+        // WDG-07: tap-to-refresh on every size, small included.
+        views.setOnClickPendingIntent(
+            R.id.w_refresh,
+            refreshIntent(context, providerClass, appWidgetId),
+        )
+        if (kind != WidgetLayoutKind.SMALL) {
             if (cfg.showFeels) {
                 views.setTextViewText(R.id.w_feels, "${s.feelsLike} ${Fmt.temp(cur.feelsLike, st)}")
             } else {
@@ -89,28 +119,28 @@ object WidgetRenderer {
             }
         }
 
-        if (size == WidgetSize.MEDIUM && cfg.showHourly) {
+        if (kind == WidgetLayoutKind.MEDIUM && cfg.showHourly) {
             val hourIds = intArrayOf(R.id.w_h1, R.id.w_h2, R.id.w_h3, R.id.w_h4)
             report.hourly.take(4).forEachIndexed { i, h ->
                 val hi = wmoInfo(h.weatherCode, h.isDay)
                 views.setTextViewText(
                     hourIds[i],
-                    "${Fmt.clock(h.hourLabel, st)}\n${hi.emoji} ${Fmt.temp(h.temperature, st)}\n${Fmt.percent(h.precipProbability, st.lang)}",
+                    "${Fmt.clock(h.hourLabel, st)}\n${hi.emoji} ${Fmt.temp(h.temperature, st)}\n${Fmt.percent(h.precipProbability, st)}",
                 )
             }
         }
 
-        if (size == WidgetSize.LARGE) {
+        if (kind == WidgetLayoutKind.LARGE || tall) {
             views.setTextViewText(
                 R.id.w_details,
-                "💨 ${Fmt.wind(cur.windSpeed, st)}   💧 ${Fmt.percent(cur.humidity, st.lang)}",
+                "💨 ${Fmt.wind(cur.windSpeed, st)}   💧 ${Fmt.percent(cur.humidity, st)}",
             )
             val extra = StringBuilder()
-            today?.let { extra.append("☀️ UV ${Fmt.num(it.uvMax.roundToInt(), st.lang)}") }
+            today?.uvMax?.let { extra.append("☀️ UV ${Fmt.num(it.roundToInt(), st)}") }
             if (cfg.showAqi) {
                 report.aqiUs?.let {
                     if (extra.isNotEmpty()) extra.append("   ")
-                    extra.append("🍃 AQI ${Fmt.num(it, st.lang)}")
+                    extra.append("🍃 AQI ${Fmt.num(it, st)}")
                 }
             }
             views.setTextViewText(R.id.w_extra, extra.toString())
@@ -131,7 +161,7 @@ object WidgetRenderer {
                         val hi = wmoInfo(h.weatherCode, h.isDay)
                         views.setTextViewText(
                             hourIds[i],
-                            "${Fmt.clock(h.hourLabel, st)}\n${hi.emoji} ${Fmt.temp(h.temperature, st)}\n${Fmt.percent(h.precipProbability, st.lang)}",
+                            "${Fmt.clock(h.hourLabel, st)}\n${hi.emoji} ${Fmt.temp(h.temperature, st)}\n${Fmt.percent(h.precipProbability, st)}",
                         )
                     }
                 }
@@ -167,14 +197,9 @@ object WidgetRenderer {
         }
     }
 
-    private fun openAppIntent(context: Context): PendingIntent {
-        val intent = Intent(context, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        return PendingIntent.getActivity(
-            context, 0, intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-    }
+    /** A widget pinned to its own city opens that city; one following the app just opens the app. */
+    private fun openAppIntent(context: Context, city: City?, appWidgetId: Int): PendingIntent =
+        DeepLink.pendingIntent(context, city, "widget-$appWidgetId", appWidgetId)
 
     private fun refreshIntent(context: Context, providerClass: Class<*>, appWidgetId: Int): PendingIntent {
         val intent = Intent(context, providerClass)

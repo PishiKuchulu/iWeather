@@ -100,7 +100,8 @@ object Luna {
 }
 
 /** True when the effective UI mood is the dark (night) palette. */
-fun themeIsDark(mode: com.pishi.iweather.util.ThemeMode, isDay: Boolean): Boolean = when (mode) {
+fun themeIsDark(mode: com.pishi.iweather.util.ThemeMode, isDay: Boolean, systemDark: Boolean = true): Boolean = when (mode) {
+    com.pishi.iweather.util.ThemeMode.SYSTEM -> systemDark
     com.pishi.iweather.util.ThemeMode.DAY -> false
     com.pishi.iweather.util.ThemeMode.NIGHT -> true
     com.pishi.iweather.util.ThemeMode.AUTO -> !isDay
@@ -148,7 +149,7 @@ fun IWeatherTheme(
     isDay: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val dark = themeIsDark(mode, isDay)
+    val dark = themeIsDark(mode, isDay, androidx.compose.foundation.isSystemInDarkTheme())
     // Set before MaterialTheme composes its children: every Luna.* read below follows.
     Luna.palette = if (dark) NightPalette else DayPalette
     MaterialTheme(colorScheme = if (dark) DarkScheme else LightScheme, content = content)

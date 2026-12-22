@@ -4,4 +4,12 @@
     <string name="widget_small_desc">iWeather — current weather at a glance (2x2)</string>
     <string name="widget_medium_desc">iWeather — current weather + next hours (4x2)</string>
     <string name="widget_large_desc">iWeather — full weather dashboard (4x4, resizable)</string>
+    <string name="shortcut_search">Search city</string>
+    <string name="shortcut_settings">Settings</string>
+    <string name="feels_reason_wind">Wind makes it feel colder</string>
+    <string name="feels_reason_humidity_cold">Damp air makes it feel colder</string>
+    <string name="feels_reason_humidity_warm">Humidity makes it feel warmer</string>
+    <string name="feels_reason_sun">Sunshine makes it feel warmer</string>
+    <string name="data_unavailable">Unavailable</string>
+    <string name="widget_refresh_desc">Refresh weather</string>
 </resources>

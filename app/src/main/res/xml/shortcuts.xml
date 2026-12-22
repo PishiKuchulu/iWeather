@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="search"
+        android:enabled="true"
+        android:icon="@drawable/ic_launcher_foreground"
+        android:shortcutShortLabel="@string/shortcut_search">
+        <intent
+            android:action="com.pishi.iweather.action.SEARCH"
+            android:targetPackage="com.pishi.iweather"
+            android:targetClass="com.pishi.iweather.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="settings"
+        android:enabled="true"
+        android:icon="@drawable/ic_launcher_foreground"
+        android:shortcutShortLabel="@string/shortcut_settings">
+        <intent
+            android:action="com.pishi.iweather.action.SETTINGS"
+            android:targetPackage="com.pishi.iweather"
+            android:targetClass="com.pishi.iweather.MainActivity" />
+    </shortcut>
+</shortcuts>

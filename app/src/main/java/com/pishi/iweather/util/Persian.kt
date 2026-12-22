@@ -5,6 +5,18 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
+/** SET-04: convert digit script inside an already-localized string, both ways. */
+object Digits {
+    private val faDigits = charArrayOf('۰','۱','۲','۳','۴','۵','۶','۷','۸','۹')
+    fun apply(text: String, digits: DigitKind): String = when (digits) {
+        DigitKind.PERSIAN -> text.map { c -> if (c in '0'..'9') faDigits[c - '0'] else c }.joinToString("")
+        DigitKind.LATIN -> text.map { c ->
+            val i = faDigits.indexOf(c)
+            if (i >= 0) '0' + i else c
+        }.joinToString("")
+    }
+}
+
 /** Persian digits + formatting helpers. */
 object Fa {
     private val digits = charArrayOf('۰','۱','۲','۳','۴','۵','۶','۷','۸','۹')
@@ -18,7 +30,9 @@ object Fa {
 
 data class Jalali(val year: Int, val month: Int, val day: Int) {
     val monthName: String get() = MONTHS[month - 1]
-    fun format(): String = "${Fa.num(day)} $monthName ${Fa.num(year)}"
+    fun format(): String = format(DigitKind.PERSIAN)
+    fun format(digits: DigitKind): String =
+        "${Fmt.num(day, digits)} $monthName ${Fmt.num(year, digits)}"
     companion object {
         val MONTHS = listOf(
             "فروردین","اردیبهشت","خرداد","تیر","مرداد","شهریور",
@@ -94,11 +108,72 @@ object Dates {
         "${weekday(date, lang)}, ${EN_MONTHS[date.monthValue - 1]} ${date.dayOfMonth}, ${date.year}"
     }
 
+    /**
+     * CUR-05: the city's local date in BOTH calendars plus its local clock.
+     * [clock] is pre-formatted by the caller (12/24h + digit settings); the date
+     * itself comes from the city's time zone, never the phone's. The secondary
+     * calendar is bidi-isolated so it cannot scramble the primary line.
+     */
+    fun dual(dateTime: LocalDateTime, lang: Lang, clock: String): String {
+        val date = dateTime.toLocalDate()
+        val j = JalaliCalendar.fromGregorian(date.year, date.monthValue, date.dayOfMonth)
+        val jalali = "${weekday(date, Lang.FA)} ${j.format()}"
+        val gregorian = "${weekday(date, Lang.EN)}, ${EN_MONTHS[date.monthValue - 1]} ${date.dayOfMonth}, ${date.year}"
+        return if (lang == Lang.FA) {
+            "$jalali · \u2066$gregorian\u2069 · ساعت $clock"
+        } else {
+            "$gregorian · \u2067$jalali\u2069 · $clock"
+        }
+    }
+
     /** Short date for day rows: «۲۴ آبان» / "Nov 15". */
     fun short(date: LocalDate, lang: Lang): String = if (lang == Lang.FA) {
         val j = JalaliCalendar.fromGregorian(date.year, date.monthValue, date.dayOfMonth)
         "${Fa.num(j.day)} ${j.monthName}"
     } else {
         "${EN_MONTHS[date.monthValue - 1].take(3)} ${date.dayOfMonth}"
+    }
+
+    // ---- SET-04: primary calendar + digit script are user settings, not tied to language ----
+
+    private fun jalaliLine(date: LocalDate, digits: DigitKind): String {
+        val j = JalaliCalendar.fromGregorian(date.year, date.monthValue, date.dayOfMonth)
+        return "${weekday(date, Lang.FA)} ${j.format(digits)}"
+    }
+
+    private fun gregorianLine(date: LocalDate, digits: DigitKind): String =
+        "${weekday(date, Lang.EN)}, ${EN_MONTHS[date.monthValue - 1]} " +
+            "${Fmt.num(date.dayOfMonth, digits)}, ${Fmt.num(date.year, digits)}"
+
+    /** Full date in the chosen primary calendar; weekday/month names stay in that calendar's language. */
+    fun full(date: LocalDate, st: AppSettings): String = when (st.calendar) {
+        CalendarKind.JALALI -> jalaliLine(date, st.digits)
+        CalendarKind.GREGORIAN -> gregorianLine(date, st.digits)
+    }
+
+    /**
+     * CUR-05 + SET-04: both calendars, the chosen primary first; the secondary is
+     * bidi-isolated. The "ساعت" prefix follows the UI language, the clock itself is
+     * pre-formatted by the caller (12/24h + digits).
+     */
+    fun dual(dateTime: LocalDateTime, st: AppSettings, clock: String): String {
+        val date = dateTime.toLocalDate()
+        val jalali = jalaliLine(date, st.digits)
+        val gregorian = gregorianLine(date, st.digits)
+        val clockLabel = if (st.isFa) "ساعت $clock" else clock
+        return when (st.calendar) {
+            CalendarKind.JALALI -> "$jalali · \u2066$gregorian\u2069 · $clockLabel"
+            CalendarKind.GREGORIAN -> "$gregorian · \u2067$jalali\u2069 · $clockLabel"
+        }
+    }
+
+    /** Short date in the chosen primary calendar, digits per setting. */
+    fun short(date: LocalDate, st: AppSettings): String = when (st.calendar) {
+        CalendarKind.JALALI -> {
+            val j = JalaliCalendar.fromGregorian(date.year, date.monthValue, date.dayOfMonth)
+            "${Fmt.num(j.day, st.digits)} ${j.monthName}"
+        }
+        CalendarKind.GREGORIAN ->
+            "${EN_MONTHS[date.monthValue - 1].take(3)} ${Fmt.num(date.dayOfMonth, st.digits)}"
     }
 }

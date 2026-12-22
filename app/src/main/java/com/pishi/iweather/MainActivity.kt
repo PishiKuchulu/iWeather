@@ -1,9 +1,14 @@
 package com.pishi.iweather
 
 import android.Manifest
+import android.app.AlertDialog
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
@@ -18,33 +23,54 @@ import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.location.LocationManagerCompat
+import com.pishi.iweather.system.DeepLink
+import com.pishi.iweather.ui.HomeActions
 import com.pishi.iweather.ui.HomeScreen
 import com.pishi.iweather.ui.IWeatherViewModel
 import com.pishi.iweather.ui.theme.IWeatherTheme
 import com.pishi.iweather.util.Lang
 import com.pishi.iweather.util.SettingsStore
+import com.pishi.iweather.util.xs
 import com.pishi.iweather.widget.WidgetUpdater
 
 class MainActivity : ComponentActivity() {
 
-    private val viewModel: IWeatherViewModel by viewModels()
+    private val viewModel: IWeatherViewModel by viewModels { IWeatherViewModel.factory }
 
     private val locationPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) fetchLocation()
-        else toast(
-            fa = "بدون دسترسی به موقعیت، شهر رو دستی انتخاب کن.",
-            en = "Without location access, pick your city manually.",
-        )
+        when {
+            granted -> fetchLocation()
+            // No rationale after a refusal means the system will not show its prompt again.
+            !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_COARSE_LOCATION) ->
+                settingsDialog(currentStrings().locDenied, Intent(
+                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", packageName, null),
+                ))
+            else -> toast(
+                fa = "بدون دسترسی به موقعیت، شهر رو دستی انتخاب کن.",
+                en = "Without location access, pick your city manually.",
+            )
+        }
     }
+
+    private val createBackup = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri -> if (uri != null) viewModel.exportBackup(uri) }
+
+    private val openBackup = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null) viewModel.importBackup(uri) }
+
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     private val notifPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (!granted) {
             // Don't leave the switches "on" when nothing can be delivered.
-            viewModel.updateSettings { it.copy(notifEnabled = false, briefEnabled = false) }
+            viewModel.updateSettings { it.copy(notifEnabled = false, briefEnabled = false, eveningEnabled = false) }
             toast(
                 fa = "بدون اجازهٔ اعلان، هشدارها و پیام صبحگاهی نمی‌تونن ارسال بشن.",
                 en = "Without notification permission, alerts and the morning brief can't be delivered.",
@@ -59,7 +85,10 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
+        viewModel.adoptSystemLanguage()
         WidgetUpdater.schedulePeriodic(this)
+        // Only on a fresh start: a recreated activity must not replay an old widget or notification tap.
+        if (savedInstanceState == null) handleIntent(intent)
         // longVersionCode needs API 28 but minSdk is 26 -> use the compat helper.
         val appVersion = runCatching {
             val info = packageManager.getPackageInfo(packageName, 0)
@@ -70,7 +99,9 @@ class MainActivity : ComponentActivity() {
             // Day/night for AUTO: the current location's own day flag; before the first report
             // lands, fall back to this device's clock (06:00–18:59 counts as day).
             val isDay = state.report?.current?.isDay ?: (java.time.LocalTime.now().hour in 6..18)
-            val dark = com.pishi.iweather.ui.theme.themeIsDark(state.settings.themeMode, isDay)
+            val dark = com.pishi.iweather.ui.theme.themeIsDark(
+                state.settings.themeMode, isDay, androidx.compose.foundation.isSystemInDarkTheme(),
+            )
             androidx.compose.runtime.SideEffect {
                 enableEdgeToEdge(
                     statusBarStyle = if (dark) {
@@ -110,15 +141,116 @@ class MainActivity : ComponentActivity() {
                     onMoveFavorite = { city, up -> viewModel.moveFavorite(city, up) },
                     onRemoveFavorite = { viewModel.removeFavorite(it) },
                     onRefreshFavorites = { viewModel.refreshFavorites() },
+                    onSetDefaultCity = { viewModel.setDefaultCity(it) },
+                    onConsumeSection = { viewModel.consumeSection() },
+                    onEnsurePageReport = { viewModel.ensurePageReport(it) },
+                    onDayRollover = { viewModel.onDayRollover() },
                     onCheckUpdate = { viewModel.checkForUpdate(manual = true) },
                     onDownloadUpdate = { viewModel.downloadUpdate() },
                     onInstallUpdate = { viewModel.installUpdate() },
                     onDismissUpdate = { viewModel.dismissUpdate() },
+                    actions = HomeActions(
+                        onUndoRemove = { viewModel.undoRemove() },
+                        onRename = { city, name -> viewModel.renameFavorite(city, name) },
+                        onExport = { runCatching { createBackup.launch("iweather-backup.json") } },
+                        onImport = { runCatching { openBackup.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) } },
+                        onEveningToggle = { enabled -> onEveningToggle(enabled) },
+                    ),
                     lastFetchMillis = state.report?.fetchedAtMillis ?: viewModel.lastFetchMillis(),
                     appVersion = appVersion,
                 )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val manager = getSystemService(ConnectivityManager::class.java) ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                runOnUiThread { viewModel.refreshIfStale() }
+            }
+        }
+        runCatching { manager.registerDefaultNetworkCallback(callback) }.onSuccess { networkCallback = callback }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        viewModel.adoptSystemLanguage()
+        viewModel.refreshIfStale()
+        checkMovedLocation()
+    }
+
+    /**
+     * BHV-11: on resume, compare a recent last-known fix with the shown
+     * current-location city; the view model refetches only past ~5 km. No fresh
+     * fix is requested and nothing happens without the permission already granted.
+     */
+    @Suppress("MissingPermission")
+    private fun checkMovedLocation() {
+        val granted = ContextCompat.checkSelfPermission(
+            this, Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!granted) return
+        val lm = getSystemService(LocationManager::class.java) ?: return
+        var best: Location? = null
+        for (p in listOf(LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER, LocationManager.GPS_PROVIDER)) {
+            val loc = runCatching { lm.getLastKnownLocation(p) }.getOrNull() ?: continue
+            if (best == null || loc.time > best.time) best = loc
+        }
+        val fix = best ?: return
+        if (System.currentTimeMillis() - fix.time > 10 * 60_000L) return
+        viewModel.onResumeLocation(fix.latitude, fix.longitude)
+    }
+
+    override fun onStop() {
+        networkCallback?.let { callback ->
+            runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback) }
+        }
+        networkCallback = null
+        super.onStop()
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        when (intent.action) {
+            DeepLink.ACTION_SEARCH -> {
+                viewModel.closeSettings()
+                viewModel.setShowSearch(true)
+            }
+            DeepLink.ACTION_SETTINGS -> viewModel.openSettings()
+            else -> {
+                // ALR-09: city + section from a notification/widget tap, cold or warm start.
+                val city = DeepLink.cityFrom(intent)
+                val section = DeepLink.sectionFrom(intent)
+                when {
+                    city != null -> viewModel.openCity(city, section)
+                    section != null -> viewModel.openSection(section)
+                }
+            }
+        }
+    }
+
+    private fun currentStrings() = xs(SettingsStore(this).load())
+
+    private fun settingsDialog(message: String, intent: Intent) {
+        val x = currentStrings()
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setMessage(message)
+            .setPositiveButton(x.openSettings) { _, _ -> runCatching { startActivity(intent) } }
+            .setNegativeButton(x.cancel, null)
+            .show()
+    }
+
+    private fun onEveningToggle(enabled: Boolean) {
+        ensureNotificationPermission(enabled)
+        viewModel.updateSettings { it.copy(eveningEnabled = enabled) }
     }
 
     private fun ensureNotificationPermission(enabled: Boolean) {
@@ -148,7 +280,17 @@ class MainActivity : ComponentActivity() {
         val granted = ContextCompat.checkSelfPermission(
             this, Manifest.permission.ACCESS_COARSE_LOCATION
         ) == PackageManager.PERMISSION_GRANTED
-        if (granted) fetchLocation() else locationPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+        if (granted) {
+            fetchLocation()
+            return
+        }
+        val x = currentStrings()
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle(x.locTitle)
+            .setMessage(x.locRationale)
+            .setPositiveButton(x.locContinue) { _, _ -> locationPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }
+            .setNegativeButton(x.cancel, null)
+            .show()
     }
 
     /**
@@ -161,6 +303,10 @@ class MainActivity : ComponentActivity() {
         val lm = getSystemService(LocationManager::class.java)
         if (lm == null) {
             notFound()
+            return
+        }
+        if (!LocationManagerCompat.isLocationEnabled(lm)) {
+            settingsDialog(currentStrings().locOff, Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS))
             return
         }
         var stale: Location? = null

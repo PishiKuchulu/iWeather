@@ -1,11 +1,7 @@
 package com.pishi.iweather.notify
 
 import android.Manifest
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
@@ -13,14 +9,19 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import com.pishi.iweather.MainActivity
 import com.pishi.iweather.R
+import com.pishi.iweather.data.City
+import com.pishi.iweather.system.DeepLink
+import com.pishi.iweather.system.DeepSection
+import com.pishi.iweather.util.AlertItem
+import com.pishi.iweather.util.AppSettings
+import com.pishi.iweather.util.xs
 import com.pishi.iweather.data.POPULAR_IRAN_CITIES
-import com.pishi.iweather.data.WeatherApi
+import com.pishi.iweather.data.WeatherProvider
+import com.pishi.iweather.data.WeatherProviders
 import com.pishi.iweather.data.WeatherStore
 import com.pishi.iweather.util.Insights
 import com.pishi.iweather.util.SettingsStore
-import com.pishi.iweather.util.strings
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -42,9 +43,9 @@ class AlertCheckWorker(context: Context, params: WorkerParameters) : CoroutineWo
         ) return Result.success()
 
         val city = WeatherStore.savedCity(ctx) ?: POPULAR_IRAN_CITIES.first()
-        val api = WeatherApi()
+        val api: WeatherProvider = WeatherProviders.default()
         val raw = try {
-            api.fetchRaw(city)
+            api.fetchPayload(city)
         } catch (e: Exception) {
             return Result.retry()
         }
@@ -54,7 +55,7 @@ class AlertCheckWorker(context: Context, params: WorkerParameters) : CoroutineWo
         } catch (e: Exception) {
             return Result.failure()
         }
-        WeatherStore.saveCache(ctx, city, raw, fetchedAt)
+        WeatherStore.saveCache(ctx, city, raw, fetchedAt, api)
 
         val fresh = Insights.alerts(report, settings)
             .filter { it.type in settings.notifTypes }
@@ -71,7 +72,7 @@ class AlertCheckWorker(context: Context, params: WorkerParameters) : CoroutineWo
             // keeps its dedupe, and two same-named cities never share one.
             val key = "$today|${WeatherStore.cityKey(city)}|${alert.type.name}"
             if (key in seen) continue
-            post(ctx, city.name, alert.emoji, alert.text, alertNotificationId(key))
+            post(ctx, city, alert, alertNotificationId(key), settings)
             newSeen += key
             posted++
         }
@@ -86,25 +87,15 @@ class AlertCheckWorker(context: Context, params: WorkerParameters) : CoroutineWo
         return if (start <= end) h in start until end else h >= start || h < end
     }
 
-    private fun post(context: Context, cityName: String, emoji: String, text: String, id: Int) {
-        val nm = context.getSystemService(NotificationManager::class.java)
-        if (Build.VERSION.SDK_INT >= 26) {
-            nm.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, strings(SettingsStore(context).load().lang).chAlerts, NotificationManager.IMPORTANCE_DEFAULT),
-            )
-        }
-        val intent = Intent(context, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        val pending = PendingIntent.getActivity(
-            context, id, intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+    private fun post(context: Context, city: City, alert: AlertItem, id: Int, settings: AppSettings) {
+        Channels.ensure(context, settings)
+        val notification = NotificationCompat.Builder(context, Channels.idFor(alert.type))
             .setSmallIcon(R.drawable.ic_stat_weather)
-            .setContentTitle("$emoji $cityName")
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setContentIntent(pending)
+            .setContentTitle("${alert.emoji} ${city.name}")
+            .setContentText(alert.text)
+            .setSubText(xs(settings).appEstimate)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(alert.text))
+            .setContentIntent(DeepLink.pendingIntent(context, city, "alert-$id", id, DeepSection.ALERTS))
             .setAutoCancel(true)
             .build()
         try {
@@ -112,9 +103,5 @@ class AlertCheckWorker(context: Context, params: WorkerParameters) : CoroutineWo
         } catch (e: SecurityException) {
             // Permission revoked between check and post; nothing to do.
         }
-    }
-
-    companion object {
-        const val CHANNEL_ID = "iweather_alerts"
     }
 }

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">iWeather</string>
+    <string name="widget_small_desc">iWeather — هوای فعلی در یک نگاه (۲×۲)</string>
+    <string name="widget_medium_desc">iWeather — هوای فعلی و ساعت‌های بعد (۴×۲)</string>
+    <string name="widget_large_desc">iWeather — داشبورد کامل آب‌وهوا (۴×۴)</string>
+    <string name="shortcut_search">جستجوی شهر</string>
+    <string name="shortcut_settings">تنظیمات</string>
+    <string name="feels_reason_wind">به‌خاطر باد سردتر حس می‌شود</string>
+    <string name="feels_reason_humidity_cold">هوای مرطوب سردتر حس می‌شود</string>
+    <string name="feels_reason_humidity_warm">به‌خاطر رطوبت گرم‌تر حس می‌شود</string>
+    <string name="feels_reason_sun">به‌خاطر آفتاب گرم‌تر حس می‌شود</string>
+    <string name="data_unavailable">در دسترس نیست</string>
+    <string name="widget_refresh_desc">به‌روزرسانی هوا</string>
+</resources>

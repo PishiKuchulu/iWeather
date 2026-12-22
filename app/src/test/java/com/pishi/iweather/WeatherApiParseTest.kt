@@ -1,6 +1,7 @@
 package com.pishi.iweather
 
 import com.pishi.iweather.data.City
+import com.pishi.iweather.data.ProviderPayload
 import com.pishi.iweather.data.WeatherApi
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -21,7 +22,7 @@ class WeatherApiParseTest {
         javaClass.getResourceAsStream(name)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
             ?: error("missing test resource $name")
 
-    private fun raw(forecast: String) = WeatherApi.RawWeather(forecast, resource("/air-tehran.json"))
+    private fun raw(forecast: String) = ProviderPayload(forecast, resource("/air-tehran.json"))
 
     @Test
     fun parsesRealCapture() {
@@ -46,7 +47,7 @@ class WeatherApiParseTest {
         val root = JSONObject(resource("/forecast-tehran.json"))
         root.getJSONObject("current").remove("surface_pressure")
         val report = api.parseReport(tehran, raw(root.toString()), 0L)
-        assertEquals(report.hourly.first().pressure, report.current.pressure, 0.001)
+        assertEquals(report.hourly.first().pressure, report.current.pressure)
     }
 
     @Test

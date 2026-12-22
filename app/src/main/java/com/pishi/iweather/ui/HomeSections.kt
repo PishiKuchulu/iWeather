@@ -1,5 +1,6 @@
 package com.pishi.iweather.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -24,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,24 +35,29 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pishi.iweather.data.DayForecast
 import com.pishi.iweather.data.WeatherReport
+import com.pishi.iweather.data.cityLocalAt
 import com.pishi.iweather.ui.theme.Luna
 import com.pishi.iweather.data.wmoInfo
 import com.pishi.iweather.util.AppSettings
 import com.pishi.iweather.util.AppStrings
 import com.pishi.iweather.util.Astronomy
 import com.pishi.iweather.util.Dates
+import com.pishi.iweather.util.Derived
+import com.pishi.iweather.util.xs
 import com.pishi.iweather.util.Fmt
 import com.pishi.iweather.util.Insights
 import com.pishi.iweather.util.strings
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.ZoneOffset
 import kotlin.math.roundToInt
 
 // Shared building blocks of the home screen (air quality, sun & moon, 16-day list, score rings…).
@@ -59,10 +66,11 @@ import kotlin.math.roundToInt
 /** Staggered fade/slide entrance for cards; instant when animations are off. */
 @Composable
 internal fun AnimatedCard(index: Int, enabled: Boolean, content: @Composable () -> Unit) {
-    var shown by remember { mutableStateOf(!enabled) }
+    // Saveable, so a card scrolled back into view does not replay its entrance.
+    var shown by rememberSaveable { mutableStateOf(!enabled) }
     LaunchedEffect(Unit) {
-        if (enabled) {
-            kotlinx.coroutines.delay(index * 70L)
+        if (enabled && !shown) {
+            kotlinx.coroutines.delay(index * 40L)
             shown = true
         }
     }
@@ -89,7 +97,7 @@ internal fun greetingFor(hour: Int, s: AppStrings): String = when (hour) {
 
 @Composable
 internal fun AirCard(report: WeatherReport, st: AppSettings) {
-    val s = strings(st.lang)
+    val s = strings(st)
     val air = report.air ?: return
     val usPrimary = st.aqiStandard == com.pishi.iweather.util.AqiStandard.US
     val primaryValue = if (usPrimary) air.usAqi else air.euAqi
@@ -99,16 +107,25 @@ internal fun AirCard(report: WeatherReport, st: AppSettings) {
     }
     if (primaryValue != null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(Fmt.num(primaryValue, st.lang), color = aqiColor(primaryValue, usPrimary), fontSize = 40.sp, fontWeight = FontWeight.Bold)
+            Text(
+                Fmt.num(primaryValue, st), color = aqiColor(primaryValue, usPrimary),
+                fontSize = 40.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
+            )
             Spacer(Modifier.width(10.dp))
-            Column {
-                Text(primaryLabel, color = Luna.Content, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                Text(primaryBand ?: "", color = Luna.Content.copy(alpha = 0.9f), fontSize = 13.sp)
+            Column(Modifier.weight(1f, fill = false)) {
+                Text(
+                    primaryLabel, color = Luna.Content, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    primaryBand ?: "", color = Luna.Content.copy(alpha = 0.9f), fontSize = 13.sp,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
             }
             Spacer(Modifier.weight(1f))
             Column(horizontalAlignment = Alignment.End) {
-                air.usAqi?.let { Text("${s.aqiUs}: ${Fmt.num(it, st.lang)}", color = Luna.Content.copy(alpha = 0.85f), fontSize = 12.sp) }
-                air.euAqi?.let { Text("${s.aqiEu}: ${Fmt.num(it, st.lang)}", color = Luna.Content.copy(alpha = 0.85f), fontSize = 12.sp) }
+                air.usAqi?.let { Text("${s.aqiUs}: ${Fmt.num(it, st)}", color = Luna.Content.copy(alpha = 0.85f), fontSize = 12.sp) }
+                air.euAqi?.let { Text("${s.aqiEu}: ${Fmt.num(it, st)}", color = Luna.Content.copy(alpha = 0.85f), fontSize = 12.sp) }
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -133,8 +150,11 @@ internal fun AirCard(report: WeatherReport, st: AppSettings) {
                             .padding(8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Text(name, color = Luna.Content.copy(alpha = 0.8f), fontSize = 11.sp)
-                        Text(Fmt.num(v.roundToInt(), st.lang), color = Luna.Content, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        Text(name, color = Luna.Content.copy(alpha = 0.8f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            Fmt.num(v.roundToInt(), st), color = Luna.Content, fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false,
+                        )
                     }
                 }
                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -156,7 +176,7 @@ internal fun AirCard(report: WeatherReport, st: AppSettings) {
 
 @Composable
 internal fun SunMoonCard(report: WeatherReport, st: AppSettings) {
-    val s = strings(st.lang)
+    val s = strings(st)
     val today = report.daily.firstOrNull() ?: return
     // Polar day/night or missing data gives an empty string; never substring blindly.
     val rise = Fmt.isoHm(today.sunriseIso)?.let { Fmt.clock(it, st) } ?: "—"
@@ -178,7 +198,7 @@ internal fun SunMoonCard(report: WeatherReport, st: AppSettings) {
             SunCell(
                 moon.emoji,
                 "${s.moon}: ${if (st.isFa) moon.nameFa else moon.nameEn}",
-                "${s.moonIllum} ${Fmt.percent(moon.illuminationPercent, st.lang)}",
+                "${s.moonIllum} ${Fmt.percent(moon.illuminationPercent, st)}",
             )
             SunCell("📆", Fmt.num(String.format(java.util.Locale.US, s.moonAge, moon.ageDays.toInt()), st.lang), "")
         }
@@ -189,17 +209,25 @@ internal fun SunMoonCard(report: WeatherReport, st: AppSettings) {
 internal fun SunCell(emoji: String, label: String, value: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(emoji, fontSize = 20.sp)
-        Text(label, color = Luna.Content.copy(alpha = 0.85f), fontSize = 11.sp, textAlign = TextAlign.Center)
+        Text(
+            label, color = Luna.Content.copy(alpha = 0.85f), fontSize = 11.sp,
+            textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
+        )
         if (value.isNotBlank()) {
-            Text(value, color = Luna.Content, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+            Text(
+                value, color = Luna.Content, fontSize = 12.5.sp, fontWeight = FontWeight.Medium,
+                maxLines = 1, softWrap = false,
+            )
         }
     }
 }
 
 @Composable
 internal fun DailyList(report: WeatherReport, st: AppSettings) {
-    val s = strings(st.lang)
-    var expanded by remember { mutableStateOf<String?>(null) }
+    val s = strings(st)
+    var expanded by rememberSaveable { mutableStateOf<String?>(null) }
+    // BHV-12: back collapses the open day detail before it can leave the app.
+    BackHandler(enabled = expanded != null) { expanded = null }
     Column {
         report.daily.forEachIndexed { idx, day ->
             val di = wmoInfo(day.weatherCode)
@@ -209,7 +237,7 @@ internal fun DailyList(report: WeatherReport, st: AppSettings) {
                 1 -> s.tomorrow
                 else -> date?.let { Dates.weekday(it, st.lang) } ?: ""
             }
-            val dateText = date?.let { Dates.short(it, st.lang) } ?: ""
+            val dateText = date?.let { Dates.short(it, st) } ?: ""
             val isOpen = expanded == day.dateIso
             Column(
                 modifier = Modifier
@@ -219,31 +247,48 @@ internal fun DailyList(report: WeatherReport, st: AppSettings) {
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.width(86.dp)) {
-                        Text(dayName, color = Luna.Content, fontWeight = FontWeight.Medium, fontSize = 13.5.sp)
-                        Text(dateText, color = Luna.Content.copy(alpha = 0.75f), fontSize = 11.5.sp)
+                        val weekend = date != null && Derived.isWeekend(date, st.lang)
+                        Text(
+                            dayName, color = if (weekend) WeekendColor else Luna.Content,
+                            fontWeight = FontWeight.Medium, fontSize = 13.5.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            dateText, color = Luna.Content.copy(alpha = 0.75f), fontSize = 11.5.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
                     }
                     Text(di.emoji, fontSize = 20.sp)
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(if (st.isFa) di.labelFa else di.labelEn, color = Luna.Content, fontSize = 13.sp)
                         Text(
-                            "💧 ${Fmt.percent(day.precipProbabilityMax, st.lang)}",
-                            color = Luna.Blue, fontSize = 11.5.sp,
+                            if (st.isFa) di.labelFa else di.labelEn, color = Luna.Content, fontSize = 13.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
+                        if (day.precipProbabilityMax != null) {
+                            Text(
+                                "💧 ${Fmt.percent(day.precipProbabilityMax, st)}",
+                                color = Luna.Blue, fontSize = 11.5.sp,
+                            )
+                        }
                     }
                     Text(
                         "${Fmt.temp(day.tempMin, st)}  ",
                         color = Luna.Content.copy(alpha = 0.8f), fontSize = 13.5.sp,
+                        maxLines = 1, softWrap = false,
                     )
                     TempBar(day.tempMin, day.tempMax, report.daily.minOf { it.tempMin }, report.daily.maxOf { it.tempMax })
                     Text(
                         "  ${Fmt.temp(day.tempMax, st)}",
                         color = Luna.Content, fontSize = 13.5.sp, fontWeight = FontWeight.Medium,
+                        maxLines = 1, softWrap = false,
                     )
                     Text(if (isOpen) " ▲" else " ▼", color = Luna.Content.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
                 if (isOpen) {
                     DayDetail(day, st)
+                    report.dayParts[day.dateIso]?.let { DayPartsRow(it, st) }
+                    if (idx >= 7) Text(xs(st).lowConfidence, color = Luna.Content.copy(alpha = 0.65f), fontSize = 11.sp)
                 }
             }
             if (idx < report.daily.lastIndex) {
@@ -255,7 +300,7 @@ internal fun DailyList(report: WeatherReport, st: AppSettings) {
 
 @Composable
 internal fun DayDetail(day: DayForecast, st: AppSettings) {
-    val s = strings(st.lang)
+    val s = strings(st)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -269,7 +314,7 @@ internal fun DayDetail(day: DayForecast, st: AppSettings) {
             "🌧️ ${s.ddPrecip}" to Fmt.precip(day.precipSumMm, st),
             "💨 ${s.ddWindMax}" to Fmt.wind(day.windSpeedMax, st),
             "🌪️ ${s.ddGusts}" to Fmt.wind(day.windGustsMax, st),
-            "☀️ ${s.ddUv}" to "${Fmt.num(day.uvMax.roundToInt(), st.lang)} · ${Insights.uvLabel(day.uvMax, st.lang)}",
+            "☀️ ${s.ddUv}" to (day.uvMax?.let { "${Fmt.num(it.roundToInt(), st)} · ${Insights.uvLabel(it, st.lang)}" } ?: "—"),
             "🌅 ${s.sunrise}" to (Fmt.isoHm(day.sunriseIso)?.let { Fmt.clock(it, st) } ?: "—"),
             "🌇 ${s.sunset}" to (Fmt.isoHm(day.sunsetIso)?.let { Fmt.clock(it, st) } ?: "—"),
             "🕐 ${s.ddDayLength}" to Fmt.duration(day.daylightSeconds, st),
@@ -300,7 +345,7 @@ internal fun ScoreRing(score: Int, emoji: String, animated: Boolean) {
         score >= 40 -> Color(0xFFFFD54F)
         else -> Color(0xFFFF8A80)
     }
-    Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(64.dp).semantics { contentDescription = "$emoji $score / 100" }, contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             drawArc(
                 color = Luna.Content.copy(alpha = 0.18f),
@@ -330,7 +375,7 @@ internal fun Chip(text: String, color: Color) {
             .background(color.copy(alpha = 0.18f), RoundedCornerShape(50))
             .padding(horizontal = 10.dp, vertical = 4.dp),
     ) {
-        Text(text, color = color, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        Text(text, color = color, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -375,8 +420,10 @@ internal fun aqiColor(aqi: Int, us: Boolean): Color {
     }
 }
 
-internal fun cityLocalNow(report: WeatherReport): LocalDateTime =
-    LocalDateTime.now(ZoneOffset.ofTotalSeconds(report.utcOffsetSec))
-
-internal fun cityLocalFromEpoch(epochMillis: Long, utcOffsetSec: Int): LocalDateTime =
-    LocalDateTime.ofEpochSecond(epochMillis / 1000, 0, ZoneOffset.ofTotalSeconds(utcOffsetSec))
+/**
+ * BHV-09: city-local now in the city's real zone (DST-aware). Callers that have
+ * the provider-anchored session clock pass it as [nowMillis]; the wall-clock
+ * default is only for surfaces without access to the anchor.
+ */
+internal fun cityLocalNow(report: WeatherReport, nowMillis: Long = System.currentTimeMillis()): LocalDateTime =
+    report.cityLocalAt(nowMillis)

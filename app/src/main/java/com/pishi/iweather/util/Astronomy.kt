@@ -5,12 +5,16 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneOffset
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.acos
 import kotlin.math.asin
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.round
 import kotlin.math.sin
+import kotlin.math.sqrt
+import kotlin.math.tan
 
 data class MoonInfo(val nameFa: String, val nameEn: String, val emoji: String, val illuminationPercent: Int, val ageDays: Double)
 data class Twilight(val dawn: LocalDateTime?, val dusk: LocalDateTime?)
@@ -80,8 +84,12 @@ object Astronomy {
         return solarTransitJ(ds, m, l)
     }
 
-    /** Civil twilight (sun 6° below horizon) start/end for [date] at the location, in location-local time. */
-    fun civilTwilight(date: LocalDate, lat: Double, lon: Double, utcOffsetSec: Int): Twilight {
+    /** Civil twilight (sun 6 degrees below the horizon) for [date], in location-local time. */
+    fun civilTwilight(date: LocalDate, lat: Double, lon: Double, utcOffsetSec: Int): Twilight =
+        sunCrossing(date, lat, lon, utcOffsetSec, -6.0)
+
+    /** Morning (dawn) and evening (dusk) times at which the sun's centre crosses [altitudeDeg]. */
+    fun sunCrossing(date: LocalDate, lat: Double, lon: Double, utcOffsetSec: Int, altitudeDeg: Double): Twilight {
         val noonUtcMs = date.atTime(12, 0).toEpochSecond(ZoneOffset.UTC) * 1000.0
         val lw = RAD * (-lon)
         val phi = RAD * lat
@@ -92,11 +100,71 @@ object Astronomy {
         val l = eclipticLongitude(m)
         val dec = declination(l)
         val jNoon = solarTransitJ(ds, m, l)
-        val jDusk = getSetJ(-6.0 * RAD, lw, phi, dec, n, m, l)
+        val jDusk = getSetJ(altitudeDeg * RAD, lw, phi, dec, n, m, l)
         val offset = ZoneOffset.ofTotalSeconds(utcOffsetSec)
         fun toLocal(j: Double?) = j?.let { LocalDateTime.ofInstant(Instant.ofEpochMilli(fromJulian(it).toLong()), offset) }
         val dusk = toLocal(jDusk)
         val dawn = if (jDusk != null) toLocal(jNoon - (jDusk - jNoon)) else null
         return Twilight(dawn, dusk)
+    }
+
+    // ---------- Moon rise / set (SunCalc algorithm) ----------
+
+    private fun moonAltitude(ms: Double, lat: Double, lon: Double): Double {
+        val d = toDays(ms)
+        val meanLon = RAD * (218.316 + 13.176396 * d)
+        val anomaly = RAD * (134.963 + 13.064993 * d)
+        val meanDist = RAD * (93.272 + 13.229350 * d)
+        val l = meanLon + RAD * 6.289 * sin(anomaly)
+        val b = RAD * 5.128 * sin(meanDist)
+        val ra = atan2(sin(l) * cos(OBLIQUITY) - tan(b) * sin(OBLIQUITY), cos(l))
+        val dec = asin(sin(b) * cos(OBLIQUITY) + cos(b) * sin(OBLIQUITY) * sin(l))
+        val hourAngle = RAD * (280.16 + 360.9856235 * d) - RAD * (-lon) - ra
+        val phi = RAD * lat
+        val h = asin(sin(phi) * sin(dec) + cos(phi) * cos(dec) * cos(hourAngle))
+        val clamped = if (h < 0) 0.0 else h
+        return h + 0.0002967 / tan(clamped + 0.00312536 / (clamped + 0.08901179))
+    }
+
+    /** Moonrise and moonset on the local [date]; either may be null when it does not happen that day. */
+    fun moonTimes(date: LocalDate, lat: Double, lon: Double, utcOffsetSec: Int): Pair<LocalDateTime?, LocalDateTime?> {
+        val offset = ZoneOffset.ofTotalSeconds(utcOffsetSec)
+        val start = date.atStartOfDay().toEpochSecond(offset) * 1000.0
+        val hc = 0.133 * RAD
+        fun alt(hours: Double) = moonAltitude(start + hours * 3_600_000.0, lat, lon) - hc
+        var h0 = alt(0.0)
+        var rise: Double? = null
+        var set: Double? = null
+        var i = 1
+        while (i <= 23) {
+            val h1 = alt(i.toDouble())
+            val h2 = alt(i + 1.0)
+            val a = (h0 + h2) / 2 - h1
+            val b = (h2 - h0) / 2
+            val xe = -b / (2 * a)
+            val ye = (a * xe + b) * xe + h1
+            val disc = b * b - 4 * a * h1
+            if (disc >= 0) {
+                val dx = sqrt(disc) / (abs(a) * 2)
+                var x1 = xe - dx
+                val x2 = xe + dx
+                var roots = 0
+                if (abs(x1) <= 1) roots++
+                if (abs(x2) <= 1) roots++
+                if (x1 < -1) x1 = x2
+                if (roots == 1) {
+                    if (h0 < 0) rise = i + x1 else set = i + x1
+                } else if (roots == 2) {
+                    rise = i + if (ye < 0) x2 else x1
+                    set = i + if (ye < 0) x1 else x2
+                }
+            }
+            if (rise != null && set != null) break
+            h0 = h2
+            i += 2
+        }
+        fun toLocal(hours: Double?) =
+            hours?.let { LocalDateTime.ofInstant(Instant.ofEpochMilli((start + it * 3_600_000.0).toLong()), offset) }
+        return toLocal(rise) to toLocal(set)
     }
 }

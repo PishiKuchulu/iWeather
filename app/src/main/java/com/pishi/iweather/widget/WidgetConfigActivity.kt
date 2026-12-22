@@ -5,6 +5,7 @@ import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -14,12 +15,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import com.pishi.iweather.ui.horizontalSafeInsets
 import com.pishi.iweather.ui.theme.IWeatherTheme
 import com.pishi.iweather.ui.theme.Luna
 import androidx.compose.material3.RadioButton
@@ -54,6 +59,8 @@ class WidgetConfigActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // DSG-05: targetSdk 35 draws behind the bars; pad for them explicitly.
+        enableEdgeToEdge()
         val appWidgetId = intent?.extras?.getInt(
             AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID,
         ) ?: AppWidgetManager.INVALID_APPWIDGET_ID
@@ -95,7 +102,7 @@ class WidgetConfigActivity : ComponentActivity() {
         settings: com.pishi.iweather.util.AppSettings,
         onSave: (WidgetConfig) -> Unit,
     ) {
-        val s = strings(settings.lang)
+        val s = strings(settings)
         var cfg by remember { mutableStateOf(initial) }
         val appCity = WeatherStore.savedCity(this@WidgetConfigActivity)
         val favorites = remember { FavoritesStore.load(this@WidgetConfigActivity) }
@@ -104,7 +111,11 @@ class WidgetConfigActivity : ComponentActivity() {
 
         Column(
             modifier = Modifier
+                .widthIn(max = 640.dp)
                 .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .horizontalSafeInsets()
                 .verticalScroll(rememberScrollState())
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -139,7 +150,7 @@ class WidgetConfigActivity : ComponentActivity() {
                     }
                     if (cfg.showAqi) {
                         previewReport.aqiUs?.let {
-                            Text("🍃 AQI ${Fmt.num(it, settings.lang)}", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
+                            Text("🍃 AQI ${Fmt.num(it, settings)}", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
                         }
                     }
                 } else {

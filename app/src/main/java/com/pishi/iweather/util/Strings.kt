@@ -211,6 +211,24 @@ data class AppStrings(
 
 fun strings(lang: Lang): AppStrings = if (lang == Lang.FA) FaStrings else EnStrings
 
+/**
+ * SET-04: same table with the digit script of the setting applied to the fields
+ * that embed numerals (titles like "48 hours"); everything else is untouched.
+ */
+fun strings(st: AppSettings): AppStrings {
+    val base = strings(st.lang)
+    fun d(text: String) = Digits.apply(text, st.digits)
+    return base.copy(
+        hourlyTitle = d(base.hourlyTitle),
+        dailyTitle = d(base.dailyTitle),
+        sTime24 = d(base.sTime24),
+        sTime12 = d(base.sTime12),
+        waveNext24 = d(base.waveNext24),
+        waveNext48 = d(base.waveNext48),
+        favLimit = d(base.favLimit),
+    )
+}
+
 val FaStrings = AppStrings(
     appName = "iWeather",
     loading = "دارم به آسمون نگاه می‌کنم…",

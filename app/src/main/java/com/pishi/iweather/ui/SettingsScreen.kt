@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -51,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import com.pishi.iweather.util.AlertType
 import com.pishi.iweather.util.AppSettings
 import com.pishi.iweather.util.AqiStandard
+import com.pishi.iweather.util.Dates
 import com.pishi.iweather.util.AppStrings
 import com.pishi.iweather.util.Fmt
 import com.pishi.iweather.util.Lang
@@ -61,9 +64,7 @@ import com.pishi.iweather.util.ThemeMode
 import com.pishi.iweather.util.VisUnit
 import com.pishi.iweather.util.WindUnit
 import com.pishi.iweather.util.strings
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import com.pishi.iweather.util.xs
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -77,12 +78,13 @@ fun SettingsScreen(
     onResetSettings: () -> Unit,
     onNotifToggle: (Boolean) -> Unit,
     onBriefToggle: (Boolean) -> Unit,
+    actions: HomeActions,
     onCheckUpdate: () -> Unit,
     lastFetchMillis: Long,
     appVersion: String,
 ) {
     val st = state.settings
-    val s = strings(st.lang)
+    val s = strings(st)
     val context = LocalContext.current
     var confirmClearData by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
@@ -91,11 +93,15 @@ fun SettingsScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Luna.Bg),
+        contentAlignment = Alignment.TopCenter,
     ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .widthIn(max = 720.dp)
+                .fillMaxWidth()
+                .fillMaxHeight()
                 .statusBarsPadding()
+                .horizontalSafeInsets()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp),
         ) {
@@ -124,6 +130,23 @@ fun SettingsScreen(
                         onClick = { onUpdateSettings { it.copy(lang = Lang.EN, langChosen = true) } },
                         label = { Text("English") },
                     )
+                }
+                // SET-04: primary calendar and digit script, independent of language.
+                UnitRow(xs(st).sCalendar) {
+                    Chip(xs(st).sCalendarJalali, st.calendar == com.pishi.iweather.util.CalendarKind.JALALI) {
+                        onUpdateSettings { it.copy(calendar = com.pishi.iweather.util.CalendarKind.JALALI) }
+                    }
+                    Chip(xs(st).sCalendarGregorian, st.calendar == com.pishi.iweather.util.CalendarKind.GREGORIAN) {
+                        onUpdateSettings { it.copy(calendar = com.pishi.iweather.util.CalendarKind.GREGORIAN) }
+                    }
+                }
+                UnitRow(xs(st).sDigits) {
+                    Chip(xs(st).sDigitsPersian, st.digits == com.pishi.iweather.util.DigitKind.PERSIAN) {
+                        onUpdateSettings { it.copy(digits = com.pishi.iweather.util.DigitKind.PERSIAN) }
+                    }
+                    Chip(xs(st).sDigitsLatin, st.digits == com.pishi.iweather.util.DigitKind.LATIN) {
+                        onUpdateSettings { it.copy(digits = com.pishi.iweather.util.DigitKind.LATIN) }
+                    }
                 }
             }
 
@@ -167,6 +190,7 @@ fun SettingsScreen(
                     Chip(s.sThemeAuto, st.themeMode == ThemeMode.AUTO) { onUpdateSettings { it.copy(themeMode = ThemeMode.AUTO) } }
                     Chip(s.sThemeDay, st.themeMode == ThemeMode.DAY) { onUpdateSettings { it.copy(themeMode = ThemeMode.DAY) } }
                     Chip(s.sThemeNight, st.themeMode == ThemeMode.NIGHT) { onUpdateSettings { it.copy(themeMode = ThemeMode.NIGHT) } }
+                    Chip(xs(st).sThemeSystem, st.themeMode == ThemeMode.SYSTEM) { onUpdateSettings { it.copy(themeMode = ThemeMode.SYSTEM) } }
                 }
                 SwitchRow(s.sDynamicSky, s.sDynamicSkyDesc, st.dynamicSky) { v ->
                     onUpdateSettings { it.copy(dynamicSky = v) }
@@ -230,7 +254,7 @@ fun SettingsScreen(
                     }
                     UnitRow(s.sInterval) {
                         for (h in listOf(1, 3, 6, 12)) {
-                            Chip("${Fmt.num(h, st.lang)} ${s.sHoursUnit}", st.notifIntervalH == h) {
+                            Chip("${Fmt.num(h, st)} ${s.sHoursUnit}", st.notifIntervalH == h) {
                                 onUpdateSettings { it.copy(notifIntervalH = h) }
                             }
                         }
@@ -260,17 +284,22 @@ fun SettingsScreen(
                 }
             }
 
+            ExtraSettings(st, onUpdateSettings, actions)
+
             // ---- Data & source ----
             SettingsCard {
                 SectionTitle2("🛰️ ${s.sData}")
                 InfoRow(s.sProvider, s.sProviderName)
                 Text(s.sAirSource, color = Luna.Content.copy(alpha = 0.85f), fontSize = 12.5.sp)
                 Spacer(Modifier.height(6.dp))
-                val lastFetchText = if (lastFetchMillis == 0L) s.sNever
-                else Fmt.num(
-                    SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.US).format(Date(lastFetchMillis)),
-                    st.lang,
-                )
+                val lastFetchText = if (lastFetchMillis == 0L) {
+                    s.sNever
+                } else {
+                    val at = java.time.LocalDateTime.ofInstant(
+                        java.time.Instant.ofEpochMilli(lastFetchMillis), java.time.ZoneId.systemDefault(),
+                    )
+                    "${Dates.short(at.toLocalDate(), st)} · ${Fmt.clock(at.hour * 60 + at.minute, st)}"
+                }
                 InfoRow(s.sLastFetch, lastFetchText)
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -319,7 +348,7 @@ fun SettingsScreen(
                     UpdateUi.UpToDate -> Text(s.updUpToDate, color = Luna.TextDim, fontSize = 12.5.sp)
                     is UpdateUi.Available -> Text("${s.updNewVersion}: ${u.info.version}", color = Luna.TextDim, fontSize = 12.5.sp)
                     is UpdateUi.Downloading -> Text(
-                        "${s.updDownloading} ${Fmt.num(u.percent, st.lang)}${if (st.isFa) "٪" else "%"}",
+                        "${s.updDownloading} ${Fmt.percent(u.percent, st)}",
                         color = Luna.TextDim, fontSize = 12.5.sp,
                     )
                     is UpdateUi.Ready -> Text("${s.updNewVersion}: ${u.info.version}", color = Luna.TextDim, fontSize = 12.5.sp)
@@ -328,6 +357,13 @@ fun SettingsScreen(
                 Spacer(Modifier.height(8.dp))
                 Text(s.sSources, color = Luna.Content, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 Text(s.sSourcesBody, color = Luna.Content.copy(alpha = 0.92f), fontSize = 12.5.sp)
+                Spacer(Modifier.height(6.dp))
+                // SET-10: visible attribution, data licence and the privacy summary.
+                Text(xs(st).aboutAttribution, color = Luna.Content.copy(alpha = 0.92f), fontSize = 12.5.sp)
+                Spacer(Modifier.height(4.dp))
+                Text(xs(st).aboutLicence, color = Luna.Content.copy(alpha = 0.92f), fontSize = 12.5.sp)
+                Spacer(Modifier.height(4.dp))
+                Text(xs(st).aboutPrivacyExtra, color = Luna.Content.copy(alpha = 0.92f), fontSize = 12.5.sp)
                 Spacer(Modifier.height(10.dp))
                 OutlinedButton(onClick = { confirmReset = true }) { Text(s.sReset) }
             }
@@ -382,7 +418,7 @@ private fun alertTypeLabels(s: AppStrings): List<Pair<AlertType, String>> = list
 )
 
 @Composable
-private fun SettingsCard(content: @Composable () -> Unit) {
+internal fun SettingsCard(content: @Composable () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -394,17 +430,18 @@ private fun SettingsCard(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun SectionTitle2(text: String) {
+internal fun SectionTitle2(text: String) {
     Text(text, color = Luna.Content, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
     Spacer(Modifier.height(10.dp))
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun UnitRow(label: String, chips: @Composable () -> Unit) {
+internal fun UnitRow(label: String, chips: @Composable () -> Unit) {
     Column(Modifier.padding(vertical = 5.dp)) {
         Text(label, color = Luna.Content.copy(alpha = 0.9f), fontSize = 13.5.sp)
         Spacer(Modifier.height(4.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { chips() }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { chips() }
     }
 }
 
@@ -414,7 +451,7 @@ private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SwitchRow(title: String, desc: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(title: String, desc: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -433,7 +470,7 @@ private fun SwitchRow(title: String, desc: String?, checked: Boolean, onChange: 
 }
 
 @Composable
-private fun StepperRow(
+internal fun StepperRow(
     label: String,
     value: Int,
     range: IntRange,
@@ -452,7 +489,7 @@ private fun StepperRow(
             onClick = { onChange((value - step).coerceIn(range)) },
             enabled = value > range.first,
         ) { Text("−", fontSize = 18.sp) }
-        Text(Fmt.num(value, st.lang), color = Luna.Content, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        Text(Fmt.num(value, st), color = Luna.Content, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         TextButton(
             onClick = { onChange((value + step).coerceIn(range)) },
             enabled = value < range.last,

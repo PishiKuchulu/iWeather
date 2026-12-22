@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SEC-01: HTTPS only. Cleartext is refused for every domain; the app only
+     talks to Open-Meteo and GitHub over TLS, so nothing needs an exception. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>

@@ -10,8 +10,10 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.pishi.iweather.data.POPULAR_IRAN_CITIES
-import com.pishi.iweather.data.WeatherApi
+import com.pishi.iweather.data.WeatherProvider
+import com.pishi.iweather.data.WeatherProviders
 import com.pishi.iweather.data.WeatherStore
+import com.pishi.iweather.util.SettingsStore
 import java.util.concurrent.TimeUnit
 
 /** Renders all placed widgets and owns their background refresh schedule. */
@@ -70,12 +72,14 @@ object WidgetUpdater {
             .build()
 
     fun schedulePeriodic(context: Context) {
-        val request = PeriodicWorkRequestBuilder<WidgetRefreshWorker>(1, TimeUnit.HOURS)
-            .setConstraints(networkConstraints())
+        val settings = SettingsStore(context).load()
+        val network = if (settings.wifiOnly) androidx.work.NetworkType.UNMETERED else androidx.work.NetworkType.CONNECTED
+        val request = PeriodicWorkRequestBuilder<WidgetRefreshWorker>(settings.refreshHours.toLong(), TimeUnit.HOURS)
+            .setConstraints(androidx.work.Constraints.Builder().setRequiredNetworkType(network).build())
             .setBackoffCriteria(androidx.work.BackoffPolicy.EXPONENTIAL, 30, java.util.concurrent.TimeUnit.MINUTES)
             .build()
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-            "iweather_widget_refresh", ExistingPeriodicWorkPolicy.KEEP, request,
+            "iweather_widget_refresh", ExistingPeriodicWorkPolicy.UPDATE, request,
         )
     }
 }
@@ -88,7 +92,7 @@ object WidgetUpdater {
 class WidgetRefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val ctx = applicationContext
-        val api = WeatherApi()
+        val api: WeatherProvider = WeatherProviders.default()
         val cities = LinkedHashMap<String, com.pishi.iweather.data.City>()
         val appCity = WeatherStore.savedCity(ctx) ?: POPULAR_IRAN_CITIES.first()
         cities["${appCity.latitude},${appCity.longitude}"] = appCity
@@ -101,9 +105,9 @@ class WidgetRefreshWorker(context: Context, params: WorkerParameters) : Coroutin
         }
         for (city in cities.values) {
             try {
-                val raw = api.fetchRaw(city)
+                val raw = api.fetchPayload(city)
                 if (city.latitude == appCity.latitude && city.longitude == appCity.longitude) {
-                    WeatherStore.saveCache(ctx, city, raw, System.currentTimeMillis())
+                    WeatherStore.saveCache(ctx, city, raw, System.currentTimeMillis(), api)
                 }
                 WidgetData.save(ctx, city, raw)
             } catch (e: Exception) {
