@@ -10,6 +10,7 @@ import android.widget.RemoteViews
 import com.pishi.iweather.R
 import com.pishi.iweather.data.City
 import com.pishi.iweather.data.POPULAR_IRAN_CITIES
+import com.pishi.iweather.data.IranCities
 import com.pishi.iweather.data.SkyKind
 import com.pishi.iweather.data.WeatherStore
 import com.pishi.iweather.data.cityLocalAt
@@ -46,7 +47,7 @@ object WidgetRenderer {
             // WDG-07: explicit no-data state — city, reason, and a refresh
             // action; never blank, never invented values.
             val views = RemoteViews(context.packageName, R.layout.widget_empty)
-            views.setTextViewText(R.id.w_city, city.name)
+            views.setTextViewText(R.id.w_city, IranCities.displayName(city, st.isFa, keepCustomName = true))
             views.setTextViewText(R.id.w_no_data, s.wNoData)
             views.setInt(R.id.widget_root, "setBackgroundResource", bgFor(cfg.style, null))
             views.setOnClickPendingIntent(R.id.widget_root, openAppIntent(context, cfg.city(), appWidgetId))
@@ -77,7 +78,7 @@ object WidgetRenderer {
         }
         val views = RemoteViews(context.packageName, layout)
         views.setInt(R.id.widget_root, "setBackgroundResource", bgFor(cfg.style, info.kind))
-        views.setTextViewText(R.id.w_city, city.name)
+        views.setTextViewText(R.id.w_city, IranCities.displayName(city, st.isFa, keepCustomName = true))
         views.setTextViewText(R.id.w_emoji, info.emoji)
         views.setTextViewText(R.id.w_temp, Fmt.temp(cur.temperature, st))
         views.setTextViewText(R.id.w_cond, label)

@@ -41,6 +41,10 @@ class XStrings(private val fa: Boolean, private val digits: DigitKind = if (fa) 
     val mPressure get() = t("فشار", "Pressure")
     val mVisibility get() = t("دید", "Visibility")
     val tapHour get() = t("برای جزئیات روی هر ساعت بزن", "Tap an hour for details")
+    val now get() = t("الآن", "Now")
+    val precip24Title get() = t("بارش ۲۴ ساعت آینده", "Precipitation, next 24 hours")
+    fun rainProbability(p: String) = t("احتمال بارش: $p", "Rain probability: $p")
+    fun expectedPrecip(v: String) = t("مقدار مورد انتظار: $v", "Expected: $v")
     val precipChance get() = t("احتمال بارش", "chance of precipitation")
 
     // wind
@@ -201,6 +205,10 @@ class XStrings(private val fa: Boolean, private val digits: DigitKind = if (fa) 
     // DSG-08 explicit section states
     val dataUnavailable get() = t("دادهٔ این بخش در دسترس نیست", "Data for this section is unavailable")
     val searchTypeMore get() = t("برای جستجو دست‌کم دو حرف بنویس", "Type at least two letters to search")
+    val searchOnlineUnavailable get() = t(
+        "جستجوی آنلاین در دسترس نیست؛ نتایج آفلاین نشون داده می‌شن. اتصالت رو چک کن.",
+        "Online search unavailable — showing offline results. Check your connection.",
+    )
     val pageNoCache get() = t("برای این شهر هنوز داده‌ای ذخیره نشده و دریافتش هم ناموفق بود", "No saved data for this city yet, and loading it failed")
     val pageLoadCity get() = t("دریافت هوای این شهر", "Load this city's weather")
 

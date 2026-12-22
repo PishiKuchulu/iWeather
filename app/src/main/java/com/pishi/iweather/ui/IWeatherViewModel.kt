@@ -59,6 +59,8 @@ data class IWeatherUiState(
     val query: String = "",
     val searchResults: List<City> = emptyList(),
     val searching: Boolean = false,
+    /** Online geocoding threw (network/HTTP) — distinct from "no matches". Offline results may still show. */
+    val searchOnlineFailed: Boolean = false,
     val settings: AppSettings = AppSettings(),
     val screen: AppScreen = AppScreen.HOME,
     val testState: TestState = TestState.IDLE,
@@ -551,7 +553,7 @@ class IWeatherViewModel(
     fun setShowSearch(show: Boolean) {
         savedState["show_search"] = show
         if (!show) savedState["query"] = ""
-        _state.update { it.copy(showSearch = show, query = if (show) it.query else "", searchResults = emptyList()) }
+        _state.update { it.copy(showSearch = show, query = if (show) it.query else "", searchResults = emptyList(), searchOnlineFailed = false) }
     }
 
     fun onQueryChange(q: String) {
@@ -559,23 +561,25 @@ class IWeatherViewModel(
         _state.update { it.copy(query = q) }
         searchJob?.cancel()
         if (q.trim().length < 2) {
-            _state.update { it.copy(searchResults = emptyList(), searching = false) }
+            _state.update { it.copy(searchResults = emptyList(), searching = false, searchOnlineFailed = false) }
             return
         }
         val fa = _state.value.settings.lang == Lang.FA
         // Bundled cities answer at once and keep search usable offline.
         val offline = IranCities.search(q, fa)
-        _state.update { it.copy(searchResults = offline) }
+        _state.update { it.copy(searchResults = offline, searchOnlineFailed = false) }
         searchJob = viewModelScope.launch {
             delay(350)
             _state.update { it.copy(searching = true) }
-            val online = runCatching { api.searchCities(q, if (fa) "fa" else "en") }
+            val onlineResult = runCatching { api.searchCities(q, if (fa) "fa" else "en") }
                 .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
-                .getOrDefault(emptyList())
+            val online = onlineResult.getOrDefault(emptyList())
             val merged = offline + online.filterNot { o ->
                 offline.any { kotlin.math.abs(it.latitude - o.latitude) < 0.15 && kotlin.math.abs(it.longitude - o.longitude) < 0.15 }
             }
-            _state.update { it.copy(searchResults = merged, searching = false) }
+            _state.update {
+                it.copy(searchResults = merged, searching = false, searchOnlineFailed = onlineResult.isFailure)
+            }
         }
     }
 
@@ -596,7 +600,7 @@ class IWeatherViewModel(
                 reports = if (cached != null) it.reports + (favKey(city) to cached) else it.reports,
                 targetCity = city, firstRun = false,
                 currentIsMyLocation = isMyLocation(city),
-                query = "", searchResults = emptyList(),
+                query = "", searchResults = emptyList(), searchOnlineFailed = false,
             )
         }
         load(city, showLoading = cached == null, isMyLocation = isMyLocation(city))
@@ -811,4 +815,20 @@ class IWeatherViewModel(
             }
         }
     }
+}
+
+/** Which notice the search sheet shows under the field. */
+enum class SearchNotice { NONE, ONLINE_UNAVAILABLE, NOT_FOUND, TYPE_MORE }
+
+/**
+ * A failed online call is never reported as "city not found": it surfaces as
+ * ONLINE_UNAVAILABLE (offline results, if any, still list below it). NOT_FOUND
+ * only when the online call completed with no matches anywhere.
+ */
+fun searchNotice(searching: Boolean, onlineFailed: Boolean, resultCount: Int, queryLength: Int): SearchNotice = when {
+    searching -> SearchNotice.NONE
+    queryLength < 2 -> if (queryLength == 1) SearchNotice.TYPE_MORE else SearchNotice.NONE
+    onlineFailed -> SearchNotice.ONLINE_UNAVAILABLE
+    resultCount == 0 -> SearchNotice.NOT_FOUND
+    else -> SearchNotice.NONE
 }

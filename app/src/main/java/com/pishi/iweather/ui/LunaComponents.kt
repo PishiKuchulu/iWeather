@@ -61,7 +61,10 @@ object LunaPaths {
     const val CROWN = "M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294z"
     const val PIN = "M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0zM15 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0"
     const val STAR = "M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"
+    const val SEARCH = "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-4.3-4.3"
     const val UMBRELLA = "M22 12a10.06 10.06 1 0 0-20 0zM12 12v8a2 2 0 0 0 4 0M12 2v1"
+    const val CHEVRON_DOWN = "M6 9l6 6 6-6"
+    const val SUN = "M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"
 }
 
 /** Stroke icon from 24x24 path data. [fill] optionally paints the interior (e.g. heart/crown). */
@@ -90,12 +93,12 @@ fun LIcon(
 /** Rounded dark-indigo tile that holds an icon (feature cards, wave card header). */
 @Composable
 fun LunaIconBox(modifier: Modifier = Modifier, boxSize: Dp = 46.dp, content: @Composable BoxScope.() -> Unit) {
-    val shape = RoundedCornerShape(13.dp)
+    val shape = RoundedCornerShape(14.dp)
     Box(
         modifier = modifier
             .size(boxSize)
             .background(Brush.linearGradient(listOf(Luna.IconBoxA, Luna.IconBoxB)), shape)
-            .border(1.dp, Luna.StrokeC.copy(alpha = 0.55f), shape),
+            .border(1.dp, Luna.StrokeC, shape),
         contentAlignment = Alignment.Center,
         content = content,
     )
@@ -156,7 +159,7 @@ fun LunaStar(modifier: Modifier = Modifier, starSize: Dp = 34.dp) {
         drawPath(
             p,
             Brush.linearGradient(
-                listOf(Color(0xFF8FE0FF), Color(0xFF5B6DFF)),
+                listOf(Luna.Cyan, Luna.Blue),
                 start = Offset(c.x - r, c.y - r), end = Offset(c.x + r, c.y + r),
             ),
         )
@@ -175,15 +178,15 @@ fun LunaRoundButton(
     Box(
         modifier = modifier
             .size(48.dp)
-            .background(Color(0xFF1A1745).copy(alpha = 0.85f), CircleShape)
-            .border(1.3.dp, Luna.StrokeC, CircleShape)
+            .background(Brush.verticalGradient(listOf(Luna.CardTop, Luna.CardBottom)), CircleShape)
+            .border(1.dp, Luna.StrokeC, CircleShape)
             // AUD-008: the description parameter exists for exactly this — wire it, so
             // TalkBack announces the button ("Alerts", "My location", …).
             .semantics { contentDescription = description }
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        LIcon(path, Color(0xFFD8D0FF), iconSize = 22.dp)
+        LIcon(path, Luna.Content, iconSize = 22.dp)
         if (badge) {
             Box(
                 Modifier
@@ -207,10 +210,10 @@ fun LunaPillButton(
     val shape = RoundedCornerShape(50)
     Row(
         modifier = modifier
-            .background(Brush.horizontalGradient(listOf(Luna.VioletLight, Luna.Violet)), shape)
-            .border(1.4.dp, Color(0xFFE4D6FF).copy(alpha = 0.75f), shape)
+            .background(Brush.horizontalGradient(listOf(Luna.Accent, Luna.Violet)), shape)
+            .border(1.dp, Luna.StrokeCyanA, shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 12.dp),
+            .padding(horizontal = 18.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -226,8 +229,8 @@ fun LunaNav(modifier: Modifier = Modifier, content: @Composable RowScope.() -> U
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .lunaGlass(radius = 34.dp)
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .lunaGlass(radius = 28.dp)
+            .padding(horizontal = 6.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
         content = content,
@@ -239,33 +242,31 @@ fun RowScope.LunaNavItem(icon: ImageVector, label: String, active: Boolean, onCl
     Column(
         modifier = Modifier
             .weight(1f)
-            .clickable(onClick = onClick),
+            .clickable(onClick = onClick)
+            .padding(vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
             modifier = Modifier
-                .size(44.dp)
+                .size(42.dp)
                 .then(
                     if (active) {
                         Modifier
-                            .background(
-                                Brush.radialGradient(listOf(Color(0xFF9A7DFF), Color(0xFF5B3FD8))),
-                                CircleShape,
-                            )
-                            .border(1.3.dp, Color(0xFFCDBDFF).copy(alpha = 0.85f), CircleShape)
+                            .background(Luna.AccentSoft, RoundedCornerShape(14.dp))
+                            .border(1.dp, Luna.StrokeCyanC, RoundedCornerShape(14.dp))
                     } else {
                         Modifier
                     },
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, contentDescription = label, tint = if (active) Color.White else Luna.NavIdle, modifier = Modifier.size(23.dp))
+            Icon(icon, contentDescription = label, tint = if (active) Luna.Accent else Luna.NavIdle, modifier = Modifier.size(23.dp))
         }
         Text(
             label,
-            color = if (active) Luna.Content else Luna.NavIdle,
-            fontSize = 11.sp,
-            fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+            color = if (active) Luna.Accent else Luna.NavIdle,
+            fontSize = 11.5.sp,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
         )
     }

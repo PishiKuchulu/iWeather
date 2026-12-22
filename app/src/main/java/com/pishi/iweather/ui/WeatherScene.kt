@@ -232,7 +232,7 @@ private fun SceneParticles(
         ParticleSet(field(spec.rain), field(spec.snow), field(spec.hail),
             field(spec.stars), field(spec.streaks), field(spec.dust))
     }
-    val rainColor = if (night) Color(0xFF8FA6FF) else Color(0xFFC4D8FF)
+    val rainColor = if (night) Color(0xFF7DD3FC) else Color(0xFFC4D8FF)
 
     Canvas(modifier) {
         val w = size.width
@@ -329,7 +329,7 @@ private fun SceneParticles(
 // PRF-02: particle colors as constants, built once — not per particle per frame.
 private val HAIL_TRAIL = Color(0xFFCFE0FF).copy(alpha = 0.25f)
 private val HAIL_CORE = Color(0xFFF2F7FF)
-private val STAR_COLOR = Color(0xFFE8E2FF)
+private val STAR_COLOR = Color(0xFFE0F2FE)
 private val STREAK_COLOR = Color.White.copy(alpha = 0.22f)
 private val DUST_COLOR = Color(0xFFF2CF98).copy(alpha = 0.55f)
 private val FLASH_COLOR = Color.White.copy(alpha = 0.16f)

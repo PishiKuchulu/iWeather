@@ -17,6 +17,7 @@ import com.pishi.iweather.system.DeepLink
 import com.pishi.iweather.system.DeepSection
 import com.pishi.iweather.util.xs
 import com.pishi.iweather.data.POPULAR_IRAN_CITIES
+import com.pishi.iweather.data.IranCities
 import com.pishi.iweather.data.WeatherProvider
 import com.pishi.iweather.data.WeatherProviders
 import com.pishi.iweather.data.WeatherStore
@@ -59,7 +60,7 @@ class MorningBriefWorker(context: Context, params: WorkerParameters) : Coroutine
             val emoji = wmoInfo(tomorrow.weatherCode).emoji
             post(
                 ctx, city, s.chBrief,
-                "$emoji ${xs(st).tomorrowTitle(city.name)}",
+                "$emoji ${xs(st).tomorrowTitle(IranCities.displayName(city, st.isFa, keepCustomName = true))}",
                 Insights.daySummary(tomorrow, st),
                 EVENING_ID,
                 DeepSection.DAILY,
@@ -71,7 +72,7 @@ class MorningBriefWorker(context: Context, params: WorkerParameters) : Coroutine
         val label = if (st.isFa) info.labelFa else info.labelEn
         val today = report.daily.firstOrNull()
 
-        val title = "${info.emoji} ${city.name} · ${Fmt.temp(cur.temperature, st)}"
+        val title = "${info.emoji} ${IranCities.displayName(city, st.isFa, keepCustomName = true)} · ${Fmt.temp(cur.temperature, st)}"
         val lines = ArrayList<String>()
         lines += buildString {
             append(label)

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -107,28 +109,36 @@ internal fun AirCard(report: WeatherReport, st: AppSettings) {
     }
     if (primaryValue != null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                Fmt.num(primaryValue, st), color = aqiColor(primaryValue, usPrimary),
-                fontSize = 40.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
+            AqiGauge(
+                value = primaryValue,
+                us = usPrimary,
+                band = primaryBand ?: "",
+                st = st,
+                description = "$primaryLabel ${Fmt.num(primaryValue, st)} ${primaryBand ?: ""}",
             )
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f, fill = false)) {
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
                 Text(
-                    primaryLabel, color = Luna.Content, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                    primaryLabel, color = Luna.Content, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    primaryBand ?: "", color = Luna.Content.copy(alpha = 0.9f), fontSize = 13.sp,
+                    primaryBand ?: "", color = aqiColor(primaryValue, usPrimary),
+                    fontSize = 14.sp, fontWeight = FontWeight.Medium,
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
-            }
-            Spacer(Modifier.weight(1f))
-            Column(horizontalAlignment = Alignment.End) {
-                air.usAqi?.let { Text("${s.aqiUs}: ${Fmt.num(it, st)}", color = Luna.Content.copy(alpha = 0.85f), fontSize = 12.sp) }
-                air.euAqi?.let { Text("${s.aqiEu}: ${Fmt.num(it, st)}", color = Luna.Content.copy(alpha = 0.85f), fontSize = 12.sp) }
+                Spacer(Modifier.height(8.dp))
+                air.usAqi?.let { Text("${s.aqiUs}: ${Fmt.num(it, st)}", color = Luna.TextSoft, fontSize = 12.5.sp) }
+                air.euAqi?.let { Text("${s.aqiEu}: ${Fmt.num(it, st)}", color = Luna.TextSoft, fontSize = 12.5.sp) }
+                air.pm25?.let {
+                    Text(
+                        "PM2.5: ${Fmt.num(it.roundToInt(), st)} µg/m³",
+                        color = Luna.TextMuted, fontSize = 12.5.sp,
+                    )
+                }
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
     }
     val pollutants = listOfNotNull(
         air.pm25?.let { "PM2.5" to it },
@@ -146,7 +156,7 @@ internal fun AirCard(report: WeatherReport, st: AppSettings) {
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .background(Luna.Content.copy(alpha = 0.10f), RoundedCornerShape(10.dp))
+                            .background(Luna.Content.copy(alpha = 0.10f), RoundedCornerShape(14.dp))
                             .padding(8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
@@ -181,7 +191,7 @@ internal fun SunMoonCard(report: WeatherReport, st: AppSettings) {
     // Polar day/night or missing data gives an empty string; never substring blindly.
     val rise = Fmt.isoHm(today.sunriseIso)?.let { Fmt.clock(it, st) } ?: "—"
     val set = Fmt.isoHm(today.sunsetIso)?.let { Fmt.clock(it, st) } ?: "—"
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         SunCell("🌅", s.sunrise, rise)
         SunCell("🌇", s.sunset, set)
         SunCell("🕐", s.dayLength, Fmt.duration(today.daylightSeconds, st))
@@ -192,7 +202,7 @@ internal fun SunMoonCard(report: WeatherReport, st: AppSettings) {
         val twilight = Astronomy.civilTwilight(localDate, report.city.latitude, report.city.longitude, report.utcOffsetSec)
         val moon = Astronomy.moonPhase(localDate)
         Spacer(Modifier.height(10.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SunCell("🌄", s.twilightDawn, twilight.dawn?.let { Fmt.clock(it.hour * 60 + it.minute, st) } ?: "—")
             SunCell("🌆", s.twilightDusk, twilight.dusk?.let { Fmt.clock(it.hour * 60 + it.minute, st) } ?: "—")
             SunCell(
@@ -206,16 +216,24 @@ internal fun SunMoonCard(report: WeatherReport, st: AppSettings) {
 }
 
 @Composable
-internal fun SunCell(emoji: String, label: String, value: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+internal fun RowScope.SunCell(emoji: String, label: String, value: String) {
+    Column(
+        modifier = Modifier
+            .weight(1f)
+            .background(Luna.Content.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+            .border(1.dp, Luna.StrokeB, RoundedCornerShape(14.dp))
+            .padding(horizontal = 6.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Text(emoji, fontSize = 20.sp)
+        Spacer(Modifier.height(4.dp))
         Text(
-            label, color = Luna.Content.copy(alpha = 0.85f), fontSize = 11.sp,
+            label, color = Luna.TextMuted, fontSize = 11.sp,
             textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
         if (value.isNotBlank()) {
             Text(
-                value, color = Luna.Content, fontSize = 12.5.sp, fontWeight = FontWeight.Medium,
+                value, color = Luna.Content, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
                 maxLines = 1, softWrap = false,
             )
         }
@@ -246,44 +264,49 @@ internal fun DailyList(report: WeatherReport, st: AppSettings) {
                     .padding(vertical = 7.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.width(86.dp)) {
+                    Column(Modifier.width(78.dp)) {
                         val weekend = date != null && Derived.isWeekend(date, st.lang)
                         Text(
                             dayName, color = if (weekend) WeekendColor else Luna.Content,
-                            fontWeight = FontWeight.Medium, fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            dateText, color = Luna.Content.copy(alpha = 0.75f), fontSize = 11.5.sp,
+                            dateText, color = Luna.TextMuted, fontSize = 11.5.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            if (st.isFa) di.labelFa else di.labelEn, color = Luna.TextMuted, fontSize = 11.sp,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Text(di.emoji, fontSize = 20.sp)
+                    Text(di.emoji, fontSize = 22.sp)
                     Spacer(Modifier.width(8.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            if (st.isFa) di.labelFa else di.labelEn, color = Luna.Content, fontSize = 13.sp,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                        if (day.precipProbabilityMax != null) {
-                            Text(
-                                "💧 ${Fmt.percent(day.precipProbabilityMax, st)}",
-                                color = Luna.Blue, fontSize = 11.5.sp,
-                            )
-                        }
-                    }
                     Text(
-                        "${Fmt.temp(day.tempMin, st)}  ",
-                        color = Luna.Content.copy(alpha = 0.8f), fontSize = 13.5.sp,
+                        Fmt.temp(day.tempMin, st),
+                        color = Luna.TextSoft, fontSize = 13.5.sp,
                         maxLines = 1, softWrap = false,
                     )
-                    TempBar(day.tempMin, day.tempMax, report.daily.minOf { it.tempMin }, report.daily.maxOf { it.tempMax })
+                    Spacer(Modifier.width(8.dp))
+                    TempBar(
+                        day.tempMin, day.tempMax,
+                        report.daily.minOf { it.tempMin }, report.daily.maxOf { it.tempMax },
+                        Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(8.dp))
                     Text(
-                        "  ${Fmt.temp(day.tempMax, st)}",
-                        color = Luna.Content, fontSize = 13.5.sp, fontWeight = FontWeight.Medium,
+                        Fmt.temp(day.tempMax, st),
+                        color = Luna.Content, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold,
                         maxLines = 1, softWrap = false,
                     )
-                    Text(if (isOpen) " ▲" else " ▼", color = Luna.Content.copy(alpha = 0.7f), fontSize = 11.sp)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        day.precipProbabilityMax?.let { Fmt.percent(it, st) } ?: "—",
+                        color = Luna.Accent, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                        textAlign = TextAlign.End, maxLines = 1, softWrap = false,
+                        modifier = Modifier.width(42.dp),
+                    )
+                    Text(if (isOpen) " ▲" else " ▼", color = Luna.TextMuted, fontSize = 11.sp)
                 }
                 if (isOpen) {
                     DayDetail(day, st)
@@ -341,9 +364,9 @@ internal fun ScoreRing(score: Int, emoji: String, animated: Boolean) {
         label = "ring",
     )
     val color = when {
-        score >= 70 -> Color(0xFF69F0AE)
-        score >= 40 -> Color(0xFFFFD54F)
-        else -> Color(0xFFFF8A80)
+        score >= 70 -> if (Luna.isDark) Color(0xFF69F0AE) else Color(0xFF15803D)
+        score >= 40 -> if (Luna.isDark) Color(0xFFFFD54F) else Color(0xFFB45309)
+        else -> if (Luna.isDark) Color(0xFFFF8A80) else Color(0xFFB91C1C)
     }
     Box(Modifier.size(64.dp).semantics { contentDescription = "$emoji $score / 100" }, contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
@@ -364,8 +387,17 @@ internal fun ScoreRing(score: Int, emoji: String, animated: Boolean) {
 
 @Composable
 internal fun SectionTitle(text: String) {
-    Text(text, color = Luna.Content, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.3.sp)
-    Spacer(Modifier.height(9.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier
+                .width(3.dp)
+                .height(18.dp)
+                .background(Luna.Accent, RoundedCornerShape(2.dp)),
+        )
+        Spacer(Modifier.width(9.dp))
+        Text(text, color = Luna.Content, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+    }
+    Spacer(Modifier.height(12.dp))
 }
 
 @Composable
@@ -380,43 +412,91 @@ internal fun Chip(text: String, color: Color) {
 }
 
 @Composable
-internal fun TempBar(min: Double, max: Double, globalMin: Double, globalMax: Double) {
-    val range = (globalMax - globalMin).coerceAtLeast(1.0)
-    val start = ((min - globalMin) / range).toFloat().coerceIn(0f, 1f)
-    val end = ((max - globalMin) / range).toFloat().coerceIn(0f, 1f)
-    Canvas(
-        modifier = Modifier
-            .width(64.dp)
-            .height(6.dp),
-    ) {
-        drawLine(Luna.Content.copy(alpha = 0.2f), Offset(0f, size.height / 2), Offset(size.width, size.height / 2), strokeWidth = 6f, cap = StrokeCap.Round)
+internal fun TempBar(
+    min: Double,
+    max: Double,
+    globalMin: Double,
+    globalMax: Double,
+    modifier: Modifier = Modifier,
+) {
+    val segment = tempRangeSegment(min, max, globalMin, globalMax)
+    Canvas(modifier.height(7.dp)) {
+        val y = size.height / 2
         drawLine(
-            brush = Brush.horizontalGradient(listOf(Color(0xFF4FC3F7), Color(0xFFFFB74D))),
-            start = Offset(size.width * start, size.height / 2),
-            end = Offset(size.width * end, size.height / 2),
-            strokeWidth = 6f, cap = StrokeCap.Round,
+            Luna.Content.copy(alpha = 0.16f), Offset(0f, y), Offset(size.width, y),
+            strokeWidth = size.height, cap = StrokeCap.Round,
+        )
+        val startX = size.width * segment.start
+        val endX = (size.width * segment.end).coerceAtLeast(startX + size.height)
+        drawLine(
+            brush = Brush.horizontalGradient(listOf(Luna.Accent, Luna.Cyan, Luna.Gold)),
+            start = Offset(startX, y),
+            end = Offset(endX.coerceAtMost(size.width), y),
+            strokeWidth = size.height, cap = StrokeCap.Round,
         )
     }
 }
 
+/** Semicircular AQI gauge from the reference card; exact value/band stay labelled. */
+@Composable
+internal fun AqiGauge(value: Int, us: Boolean, band: String, st: AppSettings, description: String) {
+    val fraction = aqiGaugeFraction(value, us)
+    val color = aqiColor(value, us)
+    Box(
+        modifier = Modifier
+            .size(width = 154.dp, height = 96.dp)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val stroke = 11.dp.toPx()
+            val inset = stroke / 2f
+            val arcSize = Size(size.width - stroke, (size.height - stroke) * 2f)
+            drawArc(
+                color = Luna.Content.copy(alpha = 0.14f),
+                startAngle = 180f, sweepAngle = 180f, useCenter = false,
+                topLeft = Offset(inset, inset), size = arcSize,
+                style = Stroke(width = stroke, cap = StrokeCap.Round),
+            )
+            drawArc(
+                brush = Brush.horizontalGradient(listOf(Luna.Accent, color)),
+                startAngle = 180f, sweepAngle = 180f * fraction, useCenter = false,
+                topLeft = Offset(inset, inset), size = arcSize,
+                style = Stroke(width = stroke, cap = StrokeCap.Round),
+            )
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                Fmt.num(value, st), color = Luna.Content, fontSize = 34.sp,
+                lineHeight = 36.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, softWrap = false,
+            )
+            Text(band, color = Luna.TextMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
 internal fun aqiColor(aqi: Int, us: Boolean): Color {
+    // Band hues stay recognizable; day values are darkened for contrast on light glass.
+    val dark = Luna.isDark
+    fun band(night: Long, day: Long) = Color(if (dark) night else day)
     if (us) {
         return when {
-            aqi <= 50 -> Color(0xFF69F0AE)
-            aqi <= 100 -> Color(0xFFFFEE58)
-            aqi <= 150 -> Color(0xFFFFB74D)
-            aqi <= 200 -> Color(0xFFFF8A80)
-            aqi <= 300 -> Color(0xFFCE93D8)
-            else -> Color(0xFFEF9A9A)
+            aqi <= 50 -> band(0xFF69F0AE, 0xFF15803D)
+            aqi <= 100 -> band(0xFFFFEE58, 0xFFA16207)
+            aqi <= 150 -> band(0xFFFFB74D, 0xFFC2410C)
+            aqi <= 200 -> band(0xFFFF8A80, 0xFFB91C1C)
+            aqi <= 300 -> band(0xFFCE93D8, 0xFF7E22CE)
+            else -> band(0xFFEF9A9A, 0xFF991B1B)
         }
     }
     return when {
-        aqi <= 20 -> Color(0xFF69F0AE)
-        aqi <= 40 -> Color(0xFFFFEE58)
-        aqi <= 60 -> Color(0xFFFFB74D)
-        aqi <= 80 -> Color(0xFFFF8A80)
-        aqi <= 100 -> Color(0xFFCE93D8)
-        else -> Color(0xFFEF9A9A)
+        aqi <= 20 -> band(0xFF69F0AE, 0xFF15803D)
+        aqi <= 40 -> band(0xFFFFEE58, 0xFFA16207)
+        aqi <= 60 -> band(0xFFFFB74D, 0xFFC2410C)
+        aqi <= 80 -> band(0xFFFF8A80, 0xFFB91C1C)
+        aqi <= 100 -> band(0xFFCE93D8, 0xFF7E22CE)
+        else -> band(0xFFEF9A9A, 0xFF991B1B)
     }
 }
 

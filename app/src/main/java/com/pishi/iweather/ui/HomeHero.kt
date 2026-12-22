@@ -77,6 +77,7 @@ import com.pishi.iweather.data.City
 import com.pishi.iweather.data.FavoritesStore
 import com.pishi.iweather.data.HourPoint
 import com.pishi.iweather.data.POPULAR_IRAN_CITIES
+import com.pishi.iweather.data.IranCities
 import com.pishi.iweather.data.WeatherReport
 import com.pishi.iweather.data.wmoInfo
 import com.pishi.iweather.ui.theme.Luna
@@ -110,65 +111,52 @@ internal fun LunaHero(
     onMyLocation: () -> Unit,
     onToggleFavorite: () -> Unit,
     onAlertsClick: () -> Unit,
+    onSearchClick: () -> Unit = {},
+    onOpenCities: () -> Unit = {},
     /** False when the CUR-08 alert banner above already applied the status-bar inset. */
     applyStatusBarPadding: Boolean = true,
 ) {
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val serif = FontFamily.Serif
-    Box(Modifier.fillMaxWidth()) {
+    val cur = report.current
+    val info = wmoInfo(cur.weatherCode, cur.isDay)
+    val condition = if (st.isFa) info.labelFa else info.labelEn
+    val today = report.daily.firstOrNull()
+    val shownTemp by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = cur.temperature.toFloat(),
+        animationSpec = androidx.compose.animation.core.tween(if (st.animations) 500 else 0),
+        label = "heroTemperature",
+    )
+    val scrimAlpha = if (st.dynamicSky) Scrim.alphaFor(scene, night = !cur.isDay) else Scrim.FLOOR_ALPHA
+    val veil = (0.48f + scrimAlpha * 0.45f).coerceIn(0.62f, 0.88f)
+
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(Luna.BgGlow.copy(alpha = 0.66f), Luna.Bg, Luna.BgDeep))),
+    ) {
         if (st.dynamicSky) {
-            SceneArt(
-                scene = scene,
-                night = !report.current.isDay,
-                animated = st.animations,
-                thunder = report.current.weatherCode >= 95,
-                windKmh = (report.current.windSpeed ?: 0.0).toFloat(),
-                particleAmount = if (st.reducedMotion) 0.5f else 1f,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        } else {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1104f / 660f)
-                    .background(Brush.verticalGradient(listOf(Luna.BgDeep, Luna.Bg))),
-            )
+            // Illustrated scene + particles remain the identity, now as a dimmed
+            // ambient backdrop under the reference image's navy glass system.
+            Box(Modifier.matchParentSize().graphicsLayer { alpha = 0.40f }) {
+                SceneArt(
+                    scene = scene,
+                    night = !cur.isDay,
+                    animated = st.animations,
+                    thunder = cur.weatherCode >= 95,
+                    windKmh = (cur.windSpeed ?: 0.0).toFloat(),
+                    particleAmount = if (st.reducedMotion) 0.5f else 1f,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
-        // DSG-02: adaptive scrim — strength follows the scene's estimated
-        // brightness (floor guarantees hero-text contrast on every scene).
-        val scrimAlpha = if (st.dynamicSky) Scrim.alphaFor(scene, night = !report.current.isDay)
-        else Scrim.FLOOR_ALPHA
-        Box(
-            Modifier
-                .matchParentSize()
-                .background(
-                    Brush.horizontalGradient(
-                        colorStops = if (rtl) {
-                            arrayOf(
-                                0f to Color.Transparent,
-                                0.45f to Luna.Bg.copy(alpha = scrimAlpha * 0.55f),
-                                1f to Luna.Bg.copy(alpha = scrimAlpha),
-                            )
-                        } else {
-                            arrayOf(
-                                0f to Luna.Bg.copy(alpha = scrimAlpha),
-                                0.55f to Luna.Bg.copy(alpha = scrimAlpha * 0.55f),
-                                1f to Color.Transparent,
-                            )
-                        },
-                    ),
-                ),
-        )
-        // Bottom falloff so the pill row / stale chip stay readable where the
-        // scene meets the cards below.
         Box(
             Modifier
                 .matchParentSize()
                 .background(
                     Brush.verticalGradient(
                         colorStops = arrayOf(
-                            0.55f to Color.Transparent,
-                            1f to Luna.Bg.copy(alpha = scrimAlpha * 0.6f),
+                            0f to Luna.Bg.copy(alpha = veil * 0.72f),
+                            0.52f to Luna.Bg.copy(alpha = veil),
+                            1f to Luna.Bg,
                         ),
                     ),
                 ),
@@ -177,76 +165,127 @@ internal fun LunaHero(
             Modifier
                 .fillMaxWidth()
                 .then(if (applyStatusBarPadding) Modifier.statusBarsPadding() else Modifier)
-                .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 6.dp),
+                .padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 18.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        "iWeather",
-                        color = Luna.TextSoft, fontSize = 30.sp, fontWeight = FontWeight.ExtraLight,
-                        letterSpacing = 2.sp,
-                    )
-                    Text(
-                        Dates.dual(
-                            cityLocal, st,
-                            Fmt.clock(cityLocal.hour * 60 + cityLocal.minute, st),
-                        ),
-                        color = Luna.TextDim, fontSize = 12.sp,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                LunaRoundButton(LunaPaths.BELL, s.alertsTitle, onAlertsClick, badge = hasAlerts)
-                Spacer(Modifier.width(8.dp))
-                LunaRoundButton(LunaPaths.PIN, s.myLocation, onMyLocation)
-            }
-            Spacer(Modifier.height(18.dp))
-            Column(Modifier.fillMaxWidth(0.6f)) {
                 Text(
-                    greetingFor(cityLocal.hour, s),
-                    color = Luna.TextSoft, fontFamily = serif, fontSize = 26.sp, lineHeight = 30.sp,
+                    "iWeather",
+                    color = Luna.TextSoft, fontSize = 17.sp, fontWeight = FontWeight.Light,
+                    letterSpacing = 1.6.sp, modifier = Modifier.weight(1f),
                 )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        report.city.name,
-                        color = Luna.TextSoft, fontFamily = serif, fontSize = 34.sp, lineHeight = 38.sp,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    Box(
-                        Modifier
-                            .size(48.dp)
-                            .semantics { contentDescription = if (isFav) s.favActionRemove else s.favActionAdd }
-                            .clickable(onClick = onToggleFavorite),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        LIcon(
-                            LunaPaths.STAR,
-                            tint = if (isFav) Luna.Gold else Luna.Lavender,
-                            iconSize = 22.dp, strokeWidth = 1.6f,
-                            fill = if (isFav) Luna.Gold else null,
+                LunaRoundButton(LunaPaths.SEARCH, s.searchTitle, onSearchClick)
+                Spacer(Modifier.width(8.dp))
+                LunaRoundButton(LunaPaths.BELL, s.alertsTitle, onAlertsClick, badge = hasAlerts)
+            }
+            Spacer(Modifier.height(14.dp))
+
+            // Reference location row: pin + city + chevron, wired to the cities sheet.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .lunaGlass(radius = 999.dp)
+                        .semantics { contentDescription = s.navCities }
+                        .clickable(onClick = onOpenCities)
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    LIcon(LunaPaths.PIN, Luna.Accent, iconSize = 18.dp, strokeWidth = 1.8f)
+                    Spacer(Modifier.width(6.dp))
+                    Column {
+                        Text(
+                            IranCities.displayName(report.city, st.isFa, keepCustomName = true),
+                            color = Luna.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
+                        val subtitle = IranCities.displaySubtitle(report.city, st.isFa)
+                        if (subtitle.isNotBlank()) {
+                            Text(
+                                subtitle, color = Luna.TextMuted, fontSize = 11.5.sp,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
+                    Spacer(Modifier.width(4.dp))
+                    LIcon(LunaPaths.CHEVRON_DOWN, Luna.TextMuted, iconSize = 18.dp, strokeWidth = 1.8f)
                 }
-                val subtitle = listOf(report.city.admin1, report.city.country)
-                    .filter { it.isNotBlank() }
-                    .joinToString(if (st.isFa) "، " else ", ")
-                if (subtitle.isNotBlank()) {
-                    Text(subtitle, color = Luna.TextDim, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                Spacer(Modifier.width(6.dp))
                 Box(
                     Modifier
-                        .padding(vertical = 12.dp)
-                        .width(28.dp)
-                        .height(1.dp)
-                        .background(Luna.Violet),
-                )
-                Text(
-                    mood,
-                    color = Luna.Lavender, fontSize = 14.sp, lineHeight = 20.sp,
-                    maxLines = 4, overflow = TextOverflow.Ellipsis,
-                )
+                        .size(48.dp)
+                        .semantics { contentDescription = if (isFav) s.favActionRemove else s.favActionAdd }
+                        .clickable(onClick = onToggleFavorite),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    LIcon(
+                        LunaPaths.STAR,
+                        tint = if (isFav) Luna.Gold else Luna.TextMuted,
+                        iconSize = 23.dp, strokeWidth = 1.6f,
+                        fill = if (isFav) Luna.Gold else null,
+                    )
+                }
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(8.dp))
+            Text(
+                Dates.dual(cityLocal, st, Fmt.clock(cityLocal.hour * 60 + cityLocal.minute, st)),
+                color = Luna.TextMuted, fontSize = 12.5.sp, textAlign = TextAlign.Center,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                greetingFor(cityLocal.hour, s),
+                color = Luna.TextSoft, fontSize = 15.sp, fontWeight = FontWeight.Medium,
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        Fmt.temp(shownTemp.toDouble(), st),
+                        color = Luna.Text, fontSize = 84.sp, lineHeight = 88.sp,
+                        fontWeight = FontWeight.Light, maxLines = 1, softWrap = false,
+                    )
+                    Text(
+                        condition,
+                        color = Luna.Text, fontSize = 21.sp, lineHeight = 25.sp,
+                        fontWeight = FontWeight.SemiBold, maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val feels = cur.feelsLike?.let { "${s.feelsLike} ${Fmt.temp(it, st)}" }
+                    val range = today?.let { "H: ${Fmt.temp(it.tempMax, st)}  L: ${Fmt.temp(it.tempMin, st)}" }
+                    val meta = listOfNotNull(feels, range).joinToString("  ·  ")
+                    if (meta.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(meta, color = Luna.TextSoft, fontSize = 13.5.sp, lineHeight = 18.sp)
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .size(112.dp)
+                        .background(
+                            Brush.radialGradient(listOf(Luna.GlassHighlight, Luna.AccentSoft, Color.Transparent)),
+                            CircleShape,
+                        )
+                        .border(1.dp, Luna.StrokeC, CircleShape)
+                        .semantics { contentDescription = condition },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(info.emoji, fontSize = 58.sp, maxLines = 1)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                mood,
+                color = Luna.TextSoft, fontSize = 13.5.sp, lineHeight = 19.sp,
+                maxLines = 3, overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(14.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 LunaPillButton(
                     text = s.myLocation.removePrefix("📍").trim(),
@@ -255,12 +294,12 @@ internal fun LunaHero(
                 )
                 if (loading) {
                     Spacer(Modifier.width(12.dp))
-                    CircularProgressIndicator(color = Luna.VioletLight, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(color = Luna.Accent, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                 }
-            }
-            if (stale) {
-                Spacer(Modifier.height(10.dp))
-                Chip(s.staleBanner, Color(0xFFFFC107))
+                if (stale) {
+                    Spacer(Modifier.width(10.dp))
+                    Chip(s.staleBanner, Luna.Warning)
+                }
             }
         }
     }
@@ -270,20 +309,15 @@ internal fun LunaHero(
 internal fun LunaScoreCard(report: WeatherReport, st: AppSettings, s: AppStrings, comfort: Int, label: String) {
     val cur = report.current
     val today = report.daily.firstOrNull()
-    val shownTemp by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = cur.temperature.toFloat(),
-        animationSpec = androidx.compose.animation.core.tween(if (st.animations) 500 else 0),
-        label = "temperature",
-    )
     Row(
-        modifier = Modifier.fillMaxWidth().lunaGlass(30.dp).padding(18.dp),
+        modifier = Modifier.fillMaxWidth().lunaGlass(24.dp).padding(18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         LunaRing(progress = comfort / 100f, animated = st.animations, modifier = Modifier.size(116.dp)) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    Fmt.temp(shownTemp.toDouble(), st),
-                    color = Luna.Content, fontSize = 34.sp, fontWeight = FontWeight.Light,
+                    Fmt.percent(comfort, st),
+                    color = Luna.Content, fontSize = 32.sp, fontWeight = FontWeight.SemiBold,
                     maxLines = 1, softWrap = false,
                 )
                 if (cur.feelsLike != null) {
@@ -343,6 +377,7 @@ internal fun LunaScoreCard(report: WeatherReport, st: AppSettings, s: AppStrings
 internal fun LunaStatRow(report: WeatherReport, st: AppSettings, s: AppStrings) {
     val cur = report.current
     val first = report.hourly.firstOrNull()
+    val today = report.daily.firstOrNull()
     val pressureDiff = if (report.hourly.size >= 7) {
         val p0 = report.hourly[0].pressure
         val p6 = report.hourly[6].pressure
@@ -356,26 +391,48 @@ internal fun LunaStatRow(report: WeatherReport, st: AppSettings, s: AppStrings) 
         else -> "→"
     }
     val dewLabel = if (st.isFa) "شبنم" else "Dew"
-    Row(
-        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        LunaStat(
-            LunaPaths.DROPLET, s.dHumidity, Fmt.percent(cur.humidity, st),
-            "$dewLabel ${Fmt.temp(cur.dewPoint, st)}", Luna.Teal, Modifier.weight(1f),
-        )
-        LunaStat(
-            LunaPaths.WIND, s.dWind, Fmt.wind(cur.windSpeed, st),
-            Insights.windDirection(cur.windDirection, st.lang), Luna.Lilac, Modifier.weight(1f),
-        )
-        LunaStat(
-            LunaPaths.GAUGE, s.dPressure, Fmt.pressure(cur.pressure, st),
-            trendArrow, if (pressureDiff <= -1.5) Luna.Pink else Luna.Teal, Modifier.weight(1f), highlight = true,
-        )
-        LunaStat(
-            LunaPaths.EYE, s.dVisibility, Fmt.visibility(first?.visibilityM, st),
-            "☁ ${Fmt.percent(cur.cloudCover, st)}", Luna.Lilac, Modifier.weight(1f),
-        )
+    val uv = first?.uvIndex
+    val sunrise = today?.let { Fmt.isoHm(it.sunriseIso)?.let { hm -> Fmt.clock(hm, st) } } ?: "—"
+
+    // Reference metric grid: three tiles across, icon + muted label over a bold value.
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            LunaStat(
+                LunaPaths.DROPLET, s.dHumidity, Fmt.percent(cur.humidity, st),
+                "$dewLabel ${Fmt.temp(cur.dewPoint, st)}", Luna.Teal, Modifier.weight(1f),
+            )
+            LunaStat(
+                LunaPaths.WIND, s.dWind, Fmt.wind(cur.windSpeed, st),
+                Insights.windDirection(cur.windDirection, st.lang), Luna.Accent, Modifier.weight(1f),
+            )
+            LunaStat(
+                LunaPaths.SUN, s.ddUv,
+                uv?.let { Fmt.num(it.roundToInt(), st) } ?: "—",
+                uv?.let { Insights.uvLabel(it, st.lang) } ?: "—",
+                Luna.Gold, Modifier.weight(1f), highlight = true,
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            LunaStat(
+                LunaPaths.EYE, s.dVisibility, Fmt.visibility(first?.visibilityM, st),
+                "☁ ${Fmt.percent(cur.cloudCover, st)}", Luna.Accent, Modifier.weight(1f),
+            )
+            LunaStat(
+                LunaPaths.SUN, s.sunrise, sunrise,
+                today?.let { Fmt.isoHm(it.sunsetIso)?.let { hm -> Fmt.clock(hm, st) } } ?: "—",
+                Luna.Gold, Modifier.weight(1f),
+            )
+            LunaStat(
+                LunaPaths.GAUGE, s.dPressure, Fmt.pressure(cur.pressure, st),
+                trendArrow, if (pressureDiff <= -1.5) Luna.Pink else Luna.Teal, Modifier.weight(1f),
+            )
+        }
     }
 }
 
@@ -390,17 +447,26 @@ internal fun LunaStat(
     highlight: Boolean = false,
 ) {
     Column(
-        modifier = modifier.fillMaxHeight().lunaGlass(22.dp, cyan = highlight).padding(horizontal = 10.dp, vertical = 14.dp),
+        modifier = modifier
+            .fillMaxHeight()
+            .lunaGlass(18.dp, cyan = highlight)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
     ) {
-        LIcon(path, Luna.Lavender, iconSize = 26.dp, strokeWidth = 1.5f)
-        Spacer(Modifier.height(10.dp))
-        Text(label, color = Luna.TextDim, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            LIcon(path, Luna.Accent, iconSize = 18.dp, strokeWidth = 1.7f)
+            Spacer(Modifier.width(6.dp))
+            Text(
+                label, color = Luna.TextMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
         Text(
-            value, color = Luna.Content, fontSize = 14.sp, fontWeight = FontWeight.Medium,
-            lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            value, color = Luna.Content, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+            lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
-        Spacer(Modifier.height(4.dp))
-        Text(sub, color = subColor, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(3.dp))
+        Text(sub, color = subColor, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -417,7 +483,7 @@ internal fun LunaWaveCard(report: WeatherReport, st: AppSettings, s: AppStrings)
     val hi = temps.max()
     val maxRain = hours.mapNotNull { it.precipProbability }.maxOrNull()
 
-    Column(Modifier.fillMaxWidth().lunaGlass(30.dp).padding(16.dp)) {
+    Column(Modifier.fillMaxWidth().lunaGlass(24.dp).padding(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             LunaIconBox(boxSize = 44.dp) {
                 LIcon(LunaPaths.SPARKLES, Luna.Lavender, iconSize = 24.dp, strokeWidth = 1.5f, fill = Luna.Lavender.copy(alpha = 0.25f))
@@ -477,8 +543,8 @@ internal fun WaveLegend(color: Color, label: String, value: String, modifier: Mo
         Box(Modifier.padding(top = 4.dp).size(10.dp).background(color, CircleShape))
         Spacer(Modifier.width(6.dp))
         Column {
-            Text(label, color = Color(0xFFDDD8F7), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(value, color = Color(0xFFC2BCE8), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(label, color = Luna.TextSoft, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(value, color = Luna.TextMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -545,10 +611,10 @@ internal fun WaveCanvas(hours: List<HourPoint>, modifier: Modifier) {
         // filled area
         drawPath(
             curve(temps, closeToBottom = true),
-            Brush.verticalGradient(listOf(Color(0xFF8E6BFF).copy(alpha = 0.45f), Color.Transparent)),
+            Brush.verticalGradient(listOf(Luna.Accent.copy(alpha = 0.34f), Color.Transparent)),
         )
         val line = curve(temps, closeToBottom = false)
-        val strokeBrush = Brush.horizontalGradient(listOf(Color(0xFFBF93FF), Color(0xFF6F7FFF), Color(0xFF3FDCFF)))
+        val strokeBrush = Brush.horizontalGradient(listOf(Luna.Cyan, Luna.Accent, Luna.Blue))
         drawPath(line, strokeBrush, alpha = 0.28f, style = Stroke(width = 8.dp.toPx(), cap = StrokeCap.Round))
         drawPath(line, strokeBrush, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
         // feels-like (dashed)
@@ -593,16 +659,16 @@ internal fun LunaFeature(path: String, title: String, desc: String, onClick: () 
     Column(
         modifier = modifier
             .fillMaxHeight()
-            .lunaGlass(26.dp)
+            .lunaGlass(24.dp)
             .clickable(onClick = onClick)
             .padding(14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            LunaIconBox(boxSize = 42.dp) { LIcon(path, Color(0xFFD6CDFF), iconSize = 22.dp, strokeWidth = 1.5f) }
+            LunaIconBox(boxSize = 42.dp) { LIcon(path, Luna.Accent, iconSize = 22.dp, strokeWidth = 1.5f) }
             Spacer(Modifier.width(10.dp))
             Text(title, color = Luna.Text, fontSize = 15.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f), maxLines = 2)
             LIcon(
-                LunaPaths.CHEVRON, Color(0xFFC9C1F5),
+                LunaPaths.CHEVRON, Luna.TextMuted,
                 modifier = Modifier.graphicsLayer { scaleX = if (rtl) -1f else 1f },
                 iconSize = 18.dp, strokeWidth = 2f,
             )

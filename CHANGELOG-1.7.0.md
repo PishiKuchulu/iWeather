@@ -57,3 +57,43 @@ start not measured), ENG-06 (manual device matrix not run).
 - Verification: clean `testDebugUnitTest lintDebug assembleDebug assembleRelease` —
   BUILD SUCCESSFUL, 94 unit tests green, lint 0 errors (49 warnings). Device checks
   still owed; see TEST_REPORT.md.
+
+# 1.7.1 (versionCode 9) — bugfix
+
+## Fixed
+- City names now follow the UI language everywhere (hero, cities sheet, search,
+  favorites, widgets, tile, notifications, share text): bundled Iranian cities
+  stored with Persian names (popular list, offline search, favorites) show their
+  English name and province in the English UI, and vice versa. User-renamed
+  favorites keep their custom name; stored data is unchanged.
+- The Cities sheet now has a prominent search field at the top opening city
+  search, instead of showing only the default cities with no search entry.
+- A failed online city search (network/HTTP error) is no longer reported as
+  "city not found": the sheet says online search is unavailable and still shows
+  offline results.
+- Offline English search results now carry the English province name.
+
+## Redesigned
+- Full UI redesign from the reference image, shipping with 1.7.1: deep-navy
+  gradient atmosphere with one restrained sky glow, translucent glass cards
+  (24 dp radius, hairline borders), sky-blue accent, and a lighter-blue glass
+  day variant of the same system.
+- Hero: location pill (pin + localized city + chevron, opens Cities), search and
+  alerts actions, giant temperature numeral beside condition artwork,
+  condition + feels-like + high/low beneath, dual-calendar city date, greeting,
+  mood, favorite, my-location, stale and loading states. Illustrated scenes and
+  particles remain as a dimmed ambient backdrop; dynamic-sky-off is the plain
+  navy gradient.
+- Hourly current hour is a highlighted filled-glass cell labelled Now/الآن;
+  metric tiles are a 3×2 glass grid (humidity, wind, UV, visibility, sunrise,
+  pressure); daily rows use full-width temperature range bars positioned by the
+  forecast range with precipitation probability; air quality gains a
+  semicircular AQI gauge; the nowcast card gains a 24-hour precipitation
+  probability bar chart with exact maximum/expected summaries when data is
+  complete (unknown hours stay gaps, never invented zeros).
+- Floating detached glass bottom navigation (Home / Cities / Search / Settings,
+  all wired; no Radar/Profile placeholders), restyled overlays, sheets,
+  settings, first-run, language gate, error/skeleton/stale states, widget
+  configuration and RemoteViews widget backgrounds. All features, card
+  reorder/hide, pager, tablet two-column layout, insets, reduced motion,
+  TalkBack labels and FA/RTL behaviour are preserved.

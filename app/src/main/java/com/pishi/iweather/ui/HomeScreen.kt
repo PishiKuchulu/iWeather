@@ -98,6 +98,7 @@ import androidx.compose.ui.unit.sp
 import com.pishi.iweather.data.City
 import com.pishi.iweather.data.FavoritesStore
 import com.pishi.iweather.data.POPULAR_IRAN_CITIES
+import com.pishi.iweather.data.IranCities
 import com.pishi.iweather.data.WeatherReport
 import com.pishi.iweather.data.WeatherStore
 import com.pishi.iweather.data.anchoredNowMillis
@@ -105,6 +106,7 @@ import com.pishi.iweather.data.cityLocalAt
 import com.pishi.iweather.data.needsDayRollover
 import com.pishi.iweather.data.wmoInfo
 import com.pishi.iweather.ui.theme.Luna
+import com.pishi.iweather.ui.theme.lunaBackdrop
 import com.pishi.iweather.ui.theme.lunaGlass
 import com.pishi.iweather.util.AppSettings
 import com.pishi.iweather.util.AppStrings
@@ -173,7 +175,7 @@ fun HomeScreen(
     val shownState = if (motion) state else state.copy(settings = st.copy(animations = false))
     CompositionLocalProvider(LocalLayoutDirection provides direction) {
         BackHandler(enabled = st.langChosen && state.screen == AppScreen.SETTINGS) { onCloseSettings() }
-        Box(Modifier.fillMaxSize().background(Luna.Bg)) {
+        Box(Modifier.fillMaxSize().lunaBackdrop()) {
             when {
                 !st.langChosen -> LanguageGate(onChooseLanguage)
                 state.screen == AppScreen.SETTINGS -> SettingsScreen(
@@ -294,8 +296,8 @@ fun HomeScreen(
 
 @Composable
 private fun LanguageGate(onChooseLanguage: (Lang) -> Unit) {
-    Box(Modifier.fillMaxSize().background(Luna.Bg)) {
-        SceneArt(SceneKind.CLEAR, night = true, animated = true, thunder = false, modifier = Modifier.fillMaxWidth())
+    Box(Modifier.fillMaxSize().lunaBackdrop()) {
+        SceneArt(SceneKind.CLEAR, night = true, animated = true, thunder = false, modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = 0.38f })
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -371,7 +373,7 @@ private fun HomeContent(
     BackHandler(enabled = showCities) { showCities = false }
     BackHandler(enabled = state.showSearch) { onSearchToggle(false) }
 
-    Box(Modifier.fillMaxSize().background(Luna.Bg)) {
+    Box(Modifier.fillMaxSize().lunaBackdrop()) {
         when {
             // BHV-01: first launch offers location or search; no invented city.
             state.firstRun && report == null -> FirstRunContent(
@@ -418,7 +420,7 @@ private fun HomeContent(
         if (showCities && report != null) {
             CitiesOverlay(
                 state = state,
-                currentCityName = report.city.name,
+                currentCityName = IranCities.displayName(report.city, state.settings.isFa, keepCustomName = true),
                 onSelectCity = { city ->
                     showCities = false
                     onSelectCity(city)
@@ -429,6 +431,10 @@ private fun HomeContent(
                 onRefreshFavorites = onRefreshFavorites,
                 onRename = onRename,
                 onSetDefaultCity = onSetDefaultCity,
+                onOpenSearch = {
+                    showCities = false
+                    onSearchToggle(true)
+                },
                 onClose = { showCities = false },
             )
         }
@@ -553,7 +559,7 @@ private fun CityPager(
                             .padding(horizontal = 3.dp)
                             .size(if (i == current) 8.dp else 6.dp)
                             .background(
-                                if (i == current) Luna.VioletLight else Luna.Content.copy(alpha = 0.35f),
+                                if (i == current) Luna.Accent else Luna.Content.copy(alpha = 0.35f),
                                 CircleShape,
                             ),
                     )
@@ -573,8 +579,8 @@ private fun CityPager(
                 val scrollTop = key?.let { listStates[it] }
                 if (scrollTop != null) scope.launch { scrollTop() }
             }
-            LunaNavItem(Icons.Filled.Search, s.searchTitle, active = false, onClick = onSearchClick)
             LunaNavItem(Icons.Filled.LocationOn, s.navCities, active = false, onClick = onOpenCities)
+            LunaNavItem(Icons.Filled.Search, s.searchTitle, active = false, onClick = onSearchClick)
             LunaNavItem(Icons.Filled.Settings, s.settings, active = false, onClick = onOpenSettings)
         }
     }
@@ -595,7 +601,7 @@ private fun FirstRunContent(
     val st = state.settings
     val x = xs(st)
     Box(Modifier.fillMaxSize()) {
-        SceneArt(SceneKind.CLEAR, night = true, animated = st.animations, thunder = false, modifier = Modifier.fillMaxWidth())
+        SceneArt(SceneKind.CLEAR, night = true, animated = st.animations, thunder = false, modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = 0.38f })
         LazyColumn(
             modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
                 .horizontalSafeInsets(),
@@ -657,7 +663,7 @@ private fun LoadingSkeleton(state: IWeatherUiState) {
         Spacer(Modifier.height(14.dp))
         SkeletonBlock(Modifier.fillMaxWidth().height(110.dp))
         Spacer(Modifier.height(26.dp))
-        CircularProgressIndicator(color = Luna.VioletLight)
+        CircularProgressIndicator(color = Luna.Accent)
         Spacer(Modifier.height(12.dp))
         Text(s.loading, color = Luna.TextSoft, fontSize = 15.sp)
     }
@@ -674,7 +680,7 @@ private fun PageSkeleton(city: City, state: IWeatherUiState) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Spacer(Modifier.height(28.dp))
-        Text(city.name, color = Luna.TextSoft, fontSize = 30.sp, fontWeight = FontWeight.Light)
+        Text(IranCities.displayName(city, st.isFa, keepCustomName = true), color = Luna.TextSoft, fontSize = 30.sp, fontWeight = FontWeight.Light)
         Spacer(Modifier.height(24.dp))
         SkeletonBlock(Modifier.fillMaxWidth().height(150.dp))
         Spacer(Modifier.height(14.dp))
@@ -682,7 +688,7 @@ private fun PageSkeleton(city: City, state: IWeatherUiState) {
         Spacer(Modifier.height(14.dp))
         SkeletonBlock(Modifier.fillMaxWidth().height(110.dp))
         Spacer(Modifier.height(26.dp))
-        CircularProgressIndicator(color = Luna.VioletLight)
+        CircularProgressIndicator(color = Luna.Accent)
         Spacer(Modifier.height(12.dp))
         Text(s.loading, color = Luna.TextSoft, fontSize = 15.sp)
     }
@@ -701,7 +707,7 @@ private fun PageNoData(city: City, state: IWeatherUiState, onLoad: () -> Unit) {
     ) {
         Text("📡", fontSize = 40.sp)
         Spacer(Modifier.height(10.dp))
-        Text(city.name, color = Luna.TextSoft, fontSize = 26.sp, fontWeight = FontWeight.Light)
+        Text(IranCities.displayName(city, st.isFa, keepCustomName = true), color = Luna.TextSoft, fontSize = 26.sp, fontWeight = FontWeight.Light)
         Spacer(Modifier.height(8.dp))
         Text(x.pageNoCache, color = Luna.TextSoft, textAlign = TextAlign.Center, fontSize = 14.sp)
         Spacer(Modifier.height(16.dp))
@@ -711,7 +717,7 @@ private fun PageNoData(city: City, state: IWeatherUiState, onLoad: () -> Unit) {
 
 @Composable
 private fun SkeletonBlock(modifier: Modifier) {
-    Box(modifier.background(Luna.Content.copy(alpha = 0.08f), RoundedCornerShape(22.dp)))
+    Box(modifier.background(Luna.Content.copy(alpha = 0.08f), RoundedCornerShape(24.dp)).border(1.dp, Luna.StrokeB, RoundedCornerShape(24.dp)))
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -769,14 +775,14 @@ private fun ReportContent(
     val clothing = remember(report, st) { Insights.clothing(report, st) }
     val comfort = remember(report) { Insights.comfortScore(report) }
     val isFav = state.favorites.any { FavoritesStore.same(it, report.city) }
-    val gap = if (st.compact) 10.dp else 14.dp
+    val gap = if (st.compact) 10.dp else 12.dp
     // BHV-10: scroll position is saveable per pager page (keyed by the pager),
     // so rotation, process death and swiping away and back all restore it.
     val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
     val gridState = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
     val scope = rememberCoroutineScope()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val side = Modifier.padding(horizontal = 20.dp)
+    val side = Modifier.padding(horizontal = 18.dp)
     val anim = st.animations
 
     // DSG-08: user-hidden cards stay hidden; a card whose data is absent stays
@@ -941,6 +947,7 @@ private fun ReportContent(
                                 stale = isCurrentPage && state.stale, loading = isCurrentPage && state.loading,
                                 onMyLocation = onMyLocation, onToggleFavorite = onToggleFavorite,
                                 onAlertsClick = { scrollTo(HomeCard.ALERTS) },
+                                onSearchClick = onSearchClick, onOpenCities = onOpenCities,
                                 applyStatusBarPadding = banner == null,
                             )
                         }
@@ -971,7 +978,7 @@ private fun ReportContent(
                         )
                         if (state.stale) {
                             Text(
-                                s.staleNote, color = Color(0xFFFFC107), fontSize = 12.sp,
+                                s.staleNote, color = Luna.Warning, fontSize = 12.sp,
                                 modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
                             )
                         }
@@ -997,9 +1004,9 @@ private fun ReportContent(
                         gridItems(visible, key = { it.name }) { card ->
                             val index = visible.indexOf(card)
                             val cellModifier = if (index % columns == 0) {
-                                Modifier.padding(start = 20.dp, end = gap / 2)
+                                Modifier.padding(start = 18.dp, end = gap / 2)
                             } else {
-                                Modifier.padding(start = gap / 2, end = 20.dp)
+                                Modifier.padding(start = gap / 2, end = 18.dp)
                             }
                             AnimatedCard(index.coerceIn(0, 4), anim) {
                                 CardCell(card, cellModifier) { scrollTo(it) }
@@ -1054,8 +1061,8 @@ private fun AlertBanner(
             .fillMaxWidth()
             .statusBarsPadding()
             .padding(horizontal = 20.dp, vertical = 6.dp)
-            .background(Color(0xFFFFC107).copy(alpha = 0.16f), RoundedCornerShape(18.dp))
-            .border(1.dp, Color(0xFFFFC107).copy(alpha = 0.55f), RoundedCornerShape(18.dp))
+            .background(Luna.Warning.copy(alpha = 0.16f), RoundedCornerShape(18.dp))
+            .border(1.dp, Luna.Warning.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
             .semantics { contentDescription = "${x.alertBannerTitle}: ${alert.text}" }
             .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -1066,7 +1073,7 @@ private fun AlertBanner(
         Column(Modifier.weight(1f)) {
             Text(
                 x.alertBannerTitle + more,
-                color = Color(0xFFFFD54F), fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                color = Luna.Warning, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Text(
@@ -1127,7 +1134,7 @@ private fun DetailsGrid(report: WeatherReport, st: AppSettings, s: AppStrings) {
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .background(Luna.Content.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
+                            .background(Luna.Content.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
                             .padding(10.dp),
                     ) {
                         Text(
@@ -1149,6 +1156,6 @@ private fun DetailsGrid(report: WeatherReport, st: AppSettings, s: AppStrings) {
 @Composable
 private fun GlassCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Box(modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().lunaGlass(26.dp).padding(18.dp)) { content() }
+        Column(Modifier.fillMaxWidth().lunaGlass(24.dp).padding(18.dp)) { content() }
     }
 }

@@ -149,7 +149,7 @@ object Derived {
         val x = xs(st)
         val today = report.daily.firstOrNull()
         return buildString {
-            append(report.city.name).append(": ").append(Fmt.temp(report.current.temperature, st))
+            append(com.pishi.iweather.data.IranCities.displayName(report.city, st.isFa, keepCustomName = true)).append(": ").append(Fmt.temp(report.current.temperature, st))
             append(" · ").append(condition)
             if (today != null) {
                 append("\n").append(Fmt.temp(today.tempMin, st)).append(" / ").append(Fmt.temp(today.tempMax, st))

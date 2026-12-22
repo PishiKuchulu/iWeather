@@ -27,6 +27,7 @@ import androidx.compose.material3.FilterChip
 import com.pishi.iweather.ui.horizontalSafeInsets
 import com.pishi.iweather.ui.theme.IWeatherTheme
 import com.pishi.iweather.ui.theme.Luna
+import com.pishi.iweather.ui.theme.lunaBackdrop
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -47,6 +48,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pishi.iweather.data.FavoritesStore
+import com.pishi.iweather.data.IranCities
 import com.pishi.iweather.data.POPULAR_IRAN_CITIES
 import com.pishi.iweather.data.WeatherStore
 import com.pishi.iweather.data.wmoInfo
@@ -77,7 +79,7 @@ class WidgetConfigActivity : ComponentActivity() {
                 CompositionLocalProvider(
                     LocalLayoutDirection provides if (settings.isFa) LayoutDirection.Rtl else LayoutDirection.Ltr,
                 ) {
-                    Surface(modifier = Modifier.fillMaxSize(), color = Luna.Bg) {
+                    Surface(modifier = Modifier.fillMaxSize().lunaBackdrop(), color = Color.Transparent) {
                         ConfigContent(
                             initial = initial,
                             settings = settings,
@@ -120,7 +122,7 @@ class WidgetConfigActivity : ComponentActivity() {
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text(s.wTitle, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text(s.wTitle, color = Luna.Content, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
 
             // Live preview (content + style), mirroring what the widget will show.
             val kind = previewReport?.let { wmoInfo(it.current.weatherCode, it.current.isDay).kind }
@@ -128,10 +130,10 @@ class WidgetConfigActivity : ComponentActivity() {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(previewBrush, RoundedCornerShape(24.dp))
+                    .background(previewBrush, RoundedCornerShape(28.dp))
                     .padding(16.dp),
             ) {
-                Text(previewCity.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text(IranCities.displayName(previewCity, settings.isFa, keepCustomName = true), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 if (previewReport != null) {
                     val info = wmoInfo(previewReport.current.weatherCode, previewReport.current.isDay)
                     Text(
@@ -158,17 +160,17 @@ class WidgetConfigActivity : ComponentActivity() {
                 }
             }
 
-            Text(s.wCity, fontWeight = FontWeight.Bold)
+            Text(s.wCity, color = Luna.Content, fontWeight = FontWeight.SemiBold)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 RadioButton(
                     selected = cfg.followAppCity,
                     onClick = { cfg = cfg.copy(followAppCity = true) },
                 )
-                Text("${s.wFollowApp}${appCity?.let { " (${it.name})" } ?: ""}")
+                Text("${s.wFollowApp}${appCity?.let { " (${IranCities.displayName(it, settings.isFa, keepCustomName = true)})" } ?: ""}", color = Luna.Content)
             }
             // AUD-016: the widget can be pinned to any saved city, not just the built-in list.
             if (favorites.isNotEmpty()) {
-                Text(s.favoritesTitle, fontWeight = FontWeight.Bold)
+                Text(s.favoritesTitle, color = Luna.Content, fontWeight = FontWeight.SemiBold)
                 for (city in favorites) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(
@@ -183,7 +185,7 @@ class WidgetConfigActivity : ComponentActivity() {
                                 )
                             },
                         )
-                        Text(city.name)
+                        Text(IranCities.displayName(city, settings.isFa, keepCustomName = true), color = Luna.Content)
                     }
                 }
             }
@@ -200,11 +202,11 @@ class WidgetConfigActivity : ComponentActivity() {
                             )
                         },
                     )
-                    Text(city.name)
+                    Text(IranCities.displayName(city, settings.isFa, keepCustomName = true), color = Luna.Content)
                 }
             }
 
-            Text(s.wStyle, fontWeight = FontWeight.Bold)
+            Text(s.wStyle, color = Luna.Content, fontWeight = FontWeight.SemiBold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for ((style, label) in listOf(
                     WidgetStyle.DYNAMIC to s.wStyleDynamic,
@@ -249,24 +251,24 @@ class WidgetConfigActivity : ComponentActivity() {
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(label, modifier = Modifier.weight(1f))
+            Text(label, color = Luna.Content, modifier = Modifier.weight(1f))
             Switch(checked = checked, onCheckedChange = onChange)
         }
     }
 
     private fun previewBrush(style: WidgetStyle, kind: com.pishi.iweather.data.SkyKind?): Brush {
         val colors = when (style) {
-            WidgetStyle.MATERIAL -> listOf(Color(0xFF1B2A4A), Color(0xFF1B2A4A))
-            WidgetStyle.GLASS -> listOf(Color(0xFF3D5A78), Color(0xFF55779C))
+            WidgetStyle.MATERIAL -> listOf(Color(0xFF0B2745), Color(0xFF07182E))
+            WidgetStyle.GLASS -> listOf(Color(0xFF24547F), Color(0xFF0A2745))
             WidgetStyle.TRANSPARENT, WidgetStyle.MINIMAL -> listOf(Color(0xFF888888), Color(0xFFAAAAAA))
             WidgetStyle.DYNAMIC -> when (kind) {
-                com.pishi.iweather.data.SkyKind.CLEAR_DAY -> listOf(Color(0xFF2F6FD0), Color(0xFF7FB8EC))
-                com.pishi.iweather.data.SkyKind.CLEAR_NIGHT -> listOf(Color(0xFF0B1026), Color(0xFF27355F))
-                com.pishi.iweather.data.SkyKind.RAIN -> listOf(Color(0xFF2E4E66), Color(0xFF5E84A6))
-                com.pishi.iweather.data.SkyKind.SNOW -> listOf(Color(0xFF6E879C), Color(0xFFB9CBDC))
-                com.pishi.iweather.data.SkyKind.STORM -> listOf(Color(0xFF1F2735), Color(0xFF46536A))
-                com.pishi.iweather.data.SkyKind.FOG -> listOf(Color(0xFF6E7B86), Color(0xFFACB8C0))
-                else -> listOf(Color(0xFF54687F), Color(0xFF93A9BF))
+                com.pishi.iweather.data.SkyKind.CLEAR_DAY -> listOf(Color(0xFF14507F), Color(0xFF2F7FB8))
+                com.pishi.iweather.data.SkyKind.CLEAR_NIGHT -> listOf(Color(0xFF030D1A), Color(0xFF0B2B4E))
+                com.pishi.iweather.data.SkyKind.RAIN -> listOf(Color(0xFF0B2B4E), Color(0xFF24547F))
+                com.pishi.iweather.data.SkyKind.SNOW -> listOf(Color(0xFF24547F), Color(0xFF7FB8DC))
+                com.pishi.iweather.data.SkyKind.STORM -> listOf(Color(0xFF030D1A), Color(0xFF12365C))
+                com.pishi.iweather.data.SkyKind.FOG -> listOf(Color(0xFF12365C), Color(0xFF5F87A8))
+                else -> listOf(Color(0xFF12365C), Color(0xFF2F7FB8))
             }
         }
         return Brush.verticalGradient(colors)

@@ -9,6 +9,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -160,7 +161,85 @@ internal fun NowcastBody(report: WeatherReport, st: AppSettings) {
         }
     }
     Spacer(Modifier.height(6.dp))
-    Text(x.modelNote, color = Luna.Content.copy(alpha = 0.65f), fontSize = 11.sp)
+    Text(x.modelNote, color = Luna.TextMuted, fontSize = 11.sp)
+    Precipitation24Chart(report, st)
+}
+
+/** Reference precipitation card content: 24 hourly probability bars + exact summary. */
+@Composable
+private fun Precipitation24Chart(report: WeatherReport, st: AppSettings) {
+    val x = xs(st)
+    val hours = report.hourly.take(24)
+    if (hours.isEmpty()) return
+    val probabilities = hours.map { it.precipProbability }
+    val fractions = precipBarFractions(probabilities)
+    val maxProbability = precipMaxProbability(probabilities)
+    val expected = precipExpectedMm(hours.map { it.precipitationMm })
+    val summary = listOfNotNull(
+        maxProbability?.let { x.rainProbability(Fmt.percent(it, st)) },
+        expected?.let { x.expectedPrecip(Fmt.precip(it, st)) },
+    ).joinToString(" · ").ifBlank { x.dataUnavailable }
+
+    Spacer(Modifier.height(16.dp))
+    Box(Modifier.fillMaxWidth().height(1.dp).background(Luna.StrokeB))
+    Spacer(Modifier.height(14.dp))
+    Text(x.precip24Title, color = Luna.Content, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    if (maxProbability != null) {
+        Text(
+            x.rainProbability(Fmt.percent(maxProbability, st)),
+            color = Luna.TextSoft, fontSize = 13.sp,
+        )
+    }
+    Spacer(Modifier.height(10.dp))
+    Canvas(
+        Modifier
+            .fillMaxWidth()
+            .height(92.dp)
+            .semantics { contentDescription = summary },
+    ) {
+        val mirror = layoutDirection == LayoutDirection.Rtl
+        val slot = size.width / fractions.size.coerceAtLeast(1)
+        val baseline = size.height - 2.dp.toPx()
+        drawLine(
+            Luna.Content.copy(alpha = 0.18f),
+            Offset(0f, baseline), Offset(size.width, baseline),
+            strokeWidth = 1.dp.toPx(),
+        )
+        fractions.forEachIndexed { i, fraction ->
+            val left = if (mirror) size.width - (i + 1) * slot else i * slot
+            val barWidth = (slot * 0.52f).coerceAtLeast(2.dp.toPx())
+            val x0 = left + (slot - barWidth) / 2f
+            // Unknown probability is a gap above a faint baseline tick, not zero.
+            drawRect(
+                Luna.Content.copy(alpha = 0.10f),
+                Offset(x0, baseline - 3.dp.toPx()),
+                Size(barWidth, 3.dp.toPx()),
+            )
+            if (fraction != null && fraction > 0f) {
+                val barHeight = (baseline - 6.dp.toPx()) * fraction
+                drawRect(
+                    brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(Luna.Cyan, Luna.Accent),
+                    ),
+                    topLeft = Offset(x0, baseline - barHeight),
+                    size = Size(barWidth, barHeight),
+                )
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth()) {
+        listOf(0, 6, 12, 18, hours.lastIndex).distinct().forEach { idx ->
+            Text(
+                Fmt.clock(hours[idx].hourLabel, st),
+                color = Luna.TextMuted, fontSize = 11.sp, textAlign = TextAlign.Center,
+                modifier = Modifier.weight(1f), maxLines = 1,
+            )
+        }
+    }
+    if (expected != null) {
+        Spacer(Modifier.height(6.dp))
+        Text(x.expectedPrecip(Fmt.precip(expected, st)), color = Luna.TextSoft, fontSize = 12.5.sp)
+    }
 }
 
 // ---------- hourly ----------
@@ -239,13 +318,31 @@ internal fun HourlyBody(report: WeatherReport, st: AppSettings, s: AppStrings) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
-                    .background(Luna.Content.copy(alpha = if (idx == 0) 0.16f else 0.07f), RoundedCornerShape(16.dp))
+                    .width(68.dp)
+                    .background(
+                        if (idx == 0) Luna.GlassPressed else Luna.Content.copy(alpha = 0.07f),
+                        RoundedCornerShape(18.dp),
+                    )
+                    .border(
+                        1.dp,
+                        if (idx == 0) Luna.StrokeCyanA else Luna.StrokeB,
+                        RoundedCornerShape(18.dp),
+                    )
                     .clickable { selected = h }
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                    .padding(horizontal = 8.dp, vertical = 10.dp),
             ) {
                 Text(
-                    if (date != null) Dates.weekday(date, st.lang) else Fmt.clock(h.hourLabel, st),
-                    color = if (date != null) Luna.Gold else Luna.Content.copy(alpha = 0.85f), fontSize = 11.5.sp,
+                    when {
+                        idx == 0 -> x.now
+                        date != null -> Dates.weekday(date, st.lang)
+                        else -> Fmt.clock(h.hourLabel, st)
+                    },
+                    color = when {
+                        idx == 0 -> Luna.Accent
+                        date != null -> Luna.Gold
+                        else -> Luna.TextSoft
+                    },
+                    fontSize = 11.5.sp, fontWeight = if (idx == 0) FontWeight.SemiBold else FontWeight.Normal,
                 )
                 Text(info.emoji, fontSize = 19.sp)
                 Box(Modifier.size(width = 10.dp, height = 46.dp), contentAlignment = Alignment.BottomCenter) {
@@ -254,7 +351,7 @@ internal fun HourlyBody(report: WeatherReport, st: AppSettings, s: AppStrings) {
                         Box(
                             Modifier
                                 .size(width = 10.dp, height = (6 + 40 * fraction).dp)
-                                .background(if (metric == Metric.RAIN) Luna.Blue else Luna.Lilac, RoundedCornerShape(5.dp)),
+                                .background(if (metric == Metric.RAIN) Luna.Accent else Luna.Cyan, RoundedCornerShape(5.dp)),
                         )
                     }
                 }
@@ -263,7 +360,7 @@ internal fun HourlyBody(report: WeatherReport, st: AppSettings, s: AppStrings) {
                     fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false,
                 )
                 if (h.precipProbability != null) {
-                    Text("💧 ${Fmt.percent(h.precipProbability, st)}", color = Luna.Blue, fontSize = 10.5.sp)
+                    Text("💧 ${Fmt.percent(h.precipProbability, st)}", color = Luna.Accent, fontSize = 10.5.sp)
                 }
                 Text(marker, fontSize = 11.sp)
             }
@@ -430,7 +527,7 @@ internal fun AirExtras(report: WeatherReport, st: AppSettings) {
             items(hours.take(24)) { (iso, value) ->
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.background(Luna.Content.copy(alpha = 0.08f), RoundedCornerShape(10.dp)).padding(8.dp),
+                    modifier = Modifier.background(Luna.Content.copy(alpha = 0.08f), RoundedCornerShape(14.dp)).padding(8.dp),
                 ) {
                     Text(Fmt.clock(iso.takeLast(5), st), color = Luna.Content.copy(alpha = 0.8f), fontSize = 11.sp)
                     Text(Fmt.num(value, st), color = aqiColor(value, us), fontSize = 14.sp, fontWeight = FontWeight.Bold)
@@ -521,7 +618,7 @@ internal fun DayPartsRow(parts: List<DayPart>, st: AppSettings) {
                 Text(name, color = Luna.Content.copy(alpha = 0.8f), fontSize = 11.sp)
                 Text(wmoInfo(part.weatherCode, part.part == 1 || part.part == 2).emoji, fontSize = 18.sp)
                 Text(Fmt.temp(part.temperature, st), color = Luna.Content, fontSize = 12.5.sp)
-                Text("💧 ${Fmt.percent(part.precipProbability, st)}", color = Luna.Blue, fontSize = 10.5.sp)
+                Text("💧 ${Fmt.percent(part.precipProbability, st)}", color = Luna.Accent, fontSize = 10.5.sp)
             }
         }
     }
@@ -531,4 +628,4 @@ internal fun DayPartsRow(parts: List<DayPart>, st: AppSettings) {
 internal fun curveSummary(hours: List<HourPoint>, st: AppSettings, s: AppStrings): String =
     "${s.chartMin} ${Fmt.temp(hours.minOf { it.temperature }, st)}, ${s.chartMax} ${Fmt.temp(hours.maxOf { it.temperature }, st)}"
 
-internal val WeekendColor = Color(0xFFFF8A80)
+internal val WeekendColor = Color(0xFFF0A6B8)

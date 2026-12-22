@@ -17,6 +17,7 @@ import com.pishi.iweather.util.AlertItem
 import com.pishi.iweather.util.AppSettings
 import com.pishi.iweather.util.xs
 import com.pishi.iweather.data.POPULAR_IRAN_CITIES
+import com.pishi.iweather.data.IranCities
 import com.pishi.iweather.data.WeatherProvider
 import com.pishi.iweather.data.WeatherProviders
 import com.pishi.iweather.data.WeatherStore
@@ -91,7 +92,7 @@ class AlertCheckWorker(context: Context, params: WorkerParameters) : CoroutineWo
         Channels.ensure(context, settings)
         val notification = NotificationCompat.Builder(context, Channels.idFor(alert.type))
             .setSmallIcon(R.drawable.ic_stat_weather)
-            .setContentTitle("${alert.emoji} ${city.name}")
+            .setContentTitle("${alert.emoji} ${IranCities.displayName(city, settings.isFa, keepCustomName = true)}")
             .setContentText(alert.text)
             .setSubText(xs(settings).appEstimate)
             .setStyle(NotificationCompat.BigTextStyle().bigText(alert.text))

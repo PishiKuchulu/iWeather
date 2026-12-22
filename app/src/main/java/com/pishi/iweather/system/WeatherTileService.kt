@@ -8,6 +8,7 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.pishi.iweather.MainActivity
 import com.pishi.iweather.data.POPULAR_IRAN_CITIES
+import com.pishi.iweather.data.IranCities
 import com.pishi.iweather.data.WeatherStore
 import com.pishi.iweather.util.Fmt
 import com.pishi.iweather.util.SettingsStore
@@ -25,7 +26,7 @@ class WeatherTileService : TileService() {
             tile.state = Tile.STATE_INACTIVE
         } else {
             val settings = SettingsStore(this).load()
-            tile.label = "${Fmt.temp(report.current.temperature, settings)} ${city.name}"
+            tile.label = "${Fmt.temp(report.current.temperature, settings)} ${IranCities.displayName(city, settings.isFa, keepCustomName = true)}"
             tile.state = Tile.STATE_ACTIVE
         }
         tile.updateTile()

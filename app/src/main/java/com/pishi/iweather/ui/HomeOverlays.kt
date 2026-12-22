@@ -79,6 +79,7 @@ import androidx.compose.ui.unit.sp
 import com.pishi.iweather.data.City
 import com.pishi.iweather.data.FavoritesStore
 import com.pishi.iweather.data.HourPoint
+import com.pishi.iweather.data.IranCities
 import com.pishi.iweather.data.POPULAR_IRAN_CITIES
 import com.pishi.iweather.data.WeatherReport
 import com.pishi.iweather.data.wmoInfo
@@ -108,6 +109,7 @@ internal fun CitiesOverlay(
     onRefreshFavorites: () -> Unit,
     onRename: (City, String) -> Unit,
     onSetDefaultCity: (City) -> Unit,
+    onOpenSearch: () -> Unit,
     onClose: () -> Unit,
 ) {
     val st = state.settings
@@ -120,7 +122,7 @@ internal fun CitiesOverlay(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xE6090A22))
+            .background(Luna.BgDeep.copy(alpha = 0.88f))
             .clickable(onClick = onClose),
         contentAlignment = Alignment.TopCenter,
     ) {
@@ -138,7 +140,7 @@ internal fun CitiesOverlay(
                 .padding(18.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(s.navCities, color = Luna.Content, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text(s.navCities, color = Luna.Content, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 Box(
                     Modifier.size(48.dp).semantics { contentDescription = s.sClose }.clickable(onClick = onClose),
                     contentAlignment = Alignment.Center,
@@ -147,9 +149,26 @@ internal fun CitiesOverlay(
                 }
             }
             Text(
-                "${s.currentCity}: $currentCityName", color = Luna.Lavender, fontSize = 13.sp,
+                "${s.currentCity}: $currentCityName", color = Luna.Accent, fontSize = 13.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
+            Spacer(Modifier.height(10.dp))
+            // Prominent search entry: this sheet is where users look for it, so it
+            // must not show only the default cities with no way to search.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Luna.AccentSoft, RoundedCornerShape(18.dp))
+                    .border(1.dp, Luna.StrokeCyanC, RoundedCornerShape(18.dp))
+                    .clickable(onClick = onOpenSearch)
+                    .padding(horizontal = 14.dp, vertical = 13.dp)
+                    .semantics { contentDescription = s.searchTitle },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LIcon(LunaPaths.SEARCH, Luna.Accent, iconSize = 19.dp, strokeWidth = 1.8f)
+                Spacer(Modifier.width(10.dp))
+                Text(s.searchHint, color = Luna.TextMuted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             Spacer(Modifier.height(8.dp))
             LazyColumn(modifier = Modifier.heightIn(max = listMax)) {
                 item { OverlayHeader(s.favoritesTitle) }
@@ -211,7 +230,7 @@ internal fun CitiesOverlay(
 
 @Composable
 internal fun OverlayHeader(text: String) {
-    Text(text, color = Luna.TextDim, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(vertical = 4.dp))
+    Text(text, color = Luna.TextMuted, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
 }
 
 @Composable
@@ -231,7 +250,16 @@ internal fun FavoriteRow(
     onMoveDown: () -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .background(
+                if (isCurrent) Luna.GlassPressed else Luna.Content.copy(alpha = 0.06f),
+                RoundedCornerShape(18.dp),
+            )
+            .border(1.dp, if (isCurrent) Luna.StrokeCyanC else Luna.StrokeB, RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(info?.let { wmoInfo(it.weatherCode, it.isDay).emoji } ?: "⭐", fontSize = 22.sp)
@@ -239,7 +267,7 @@ internal fun FavoriteRow(
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    city.name, color = Luna.Content, fontSize = 14.5.sp,
+                    IranCities.displayName(city, st.isFa, keepCustomName = true), color = Luna.Content, fontSize = 14.5.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
@@ -259,7 +287,7 @@ internal fun FavoriteRow(
                     Box(Modifier.size(6.dp).background(Luna.Teal, androidx.compose.foundation.shape.CircleShape))
                 }
             }
-            val subtitle = listOf(city.admin1, city.country).filter { it.isNotBlank() }.joinToString(if (st.isFa) "، " else ", ")
+            val subtitle = IranCities.displaySubtitle(city, st.isFa)
             if (subtitle.isNotBlank()) Text(subtitle, color = Luna.TextDim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         // DSG-08: no live value yet is shown as unavailable, never blank or invented.
@@ -321,7 +349,7 @@ internal fun SearchOverlay(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xE6090A22))
+            .background(Luna.BgDeep.copy(alpha = 0.88f))
             .clickable(onClick = onClose),
         contentAlignment = Alignment.TopCenter,
     ) {
@@ -340,7 +368,7 @@ internal fun SearchOverlay(
                 .padding(18.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(s.searchTitle, color = Luna.Content, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text(s.searchTitle, color = Luna.Content, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 Box(
                     Modifier.size(48.dp).semantics { contentDescription = s.sClose }.clickable(onClick = onClose),
                     contentAlignment = Alignment.Center,
@@ -353,11 +381,16 @@ internal fun SearchOverlay(
                 onValueChange = onQueryChange,
                 placeholder = { Text(s.searchHint) },
                 singleLine = true,
+                shape = RoundedCornerShape(18.dp),
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(10.dp))
             if (state.searching) {
                 Text(s.searching, color = Luna.TextSoft, fontSize = 13.sp)
+            }
+            if (searchNotice(state.searching, state.searchOnlineFailed, state.searchResults.size, state.query.trim().length) == SearchNotice.ONLINE_UNAVAILABLE) {
+                Text(xs(st).searchOnlineUnavailable, color = Luna.Warning, fontSize = 13.sp)
+                Spacer(Modifier.height(6.dp))
             }
             LazyColumn(modifier = Modifier.heightIn(max = listMax)) {
                 if (state.query.isBlank()) {
@@ -387,9 +420,9 @@ internal fun SearchOverlay(
                             onToggleFav = { onToggleFavoriteCity(city) },
                         ) { onSelectCity(city) }
                     }
-                    if (!state.searching && state.searchResults.isEmpty() && state.query.trim().length >= 2) {
+                    if (searchNotice(state.searching, state.searchOnlineFailed, state.searchResults.size, state.query.trim().length) == SearchNotice.NOT_FOUND) {
                         item {
-                            Text(s.cityNotFound, color = Color(0xFFFFCC80), fontSize = 13.sp)
+                            Text(s.cityNotFound, color = Luna.Warning, fontSize = 13.sp)
                         }
                     }
                     if (!state.searching && state.searchResults.isEmpty() && state.query.trim().length == 1) {
@@ -414,16 +447,18 @@ internal fun CityRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .background(Luna.Content.copy(alpha = 0.06f), RoundedCornerShape(18.dp))
+            .border(1.dp, Luna.StrokeB, RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 9.dp),
+            .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        LIcon(LunaPaths.PIN, Luna.Lavender, iconSize = 18.dp, strokeWidth = 1.7f)
+        LIcon(LunaPaths.PIN, Luna.Accent, iconSize = 18.dp, strokeWidth = 1.7f)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(city.name, color = Luna.Content, fontSize = 14.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val subtitle = listOf(city.admin1, city.country).filter { it.isNotBlank() }
-                .joinToString(if (st.isFa) "، " else ", ")
+            Text(IranCities.displayName(city, st.isFa), color = Luna.Content, fontSize = 14.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val subtitle = IranCities.displaySubtitle(city, st.isFa)
             if (subtitle.isNotBlank()) {
                 Text(subtitle, color = Luna.TextDim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

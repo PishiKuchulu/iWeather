@@ -44,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import com.pishi.iweather.ui.theme.Luna
+import com.pishi.iweather.ui.theme.lunaBackdrop
 import com.pishi.iweather.ui.theme.lunaGlass
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -92,7 +93,7 @@ fun SettingsScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Luna.Bg),
+            .lunaBackdrop(),
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(
@@ -110,7 +111,7 @@ fun SettingsScreen(
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = s.back, tint = Luna.Content)
                 }
-                Text("⚙️ ${s.settings}", color = Luna.Content, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                Text(s.settings, color = Luna.Content, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
             }
             Spacer(Modifier.height(8.dp))
 
@@ -312,8 +313,8 @@ fun SettingsScreen(
                     OutlinedButton(onClick = onClearCache) { Text(s.sClearCache) }
                 }
                 when (state.testState) {
-                    TestState.OK -> Text(s.sTestOk, color = Color(0xFF69F0AE), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
-                    TestState.FAIL -> Text(s.sTestFail, color = Color(0xFFFF8A80), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+                    TestState.OK -> Text(s.sTestOk, color = Luna.Teal, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+                    TestState.FAIL -> Text(s.sTestFail, color = Luna.Pink, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
                     else -> Unit
                 }
             }
@@ -423,7 +424,7 @@ internal fun SettingsCard(content: @Composable () -> Unit) {
         Modifier
             .fillMaxWidth()
             .padding(vertical = 6.dp)
-            .lunaGlass(22.dp)
+            .lunaGlass(24.dp)
             .padding(16.dp),
     ) { content() }
     Spacer(Modifier.height(2.dp))
@@ -431,7 +432,7 @@ internal fun SettingsCard(content: @Composable () -> Unit) {
 
 @Composable
 internal fun SectionTitle2(text: String) {
-    Text(text, color = Luna.Content, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
+    Text(text, color = Luna.Content, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
     Spacer(Modifier.height(10.dp))
 }
 
